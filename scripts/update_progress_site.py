@@ -22,7 +22,8 @@ from typing import Any
 DEFAULT_GATES: list[dict[str, str]] = [
     {"id": "Gate00", "name": "Gate 00 · 立项契约", "desc": "六维访谈、比例×着色双轴、工具链登记、终版验收冻结"},
     {"id": "Gate0", "name": "Gate 0 · 设定与拆件", "desc": "正背姿态对齐、拆图结构拓扑核对表"},
-    {"id": "Gate1", "name": "Gate 1 · 素体与裸头手足", "desc": "洗黑底、裸头正/侧/45°、眼四层、掌弓握持与贴地"},
+    {"id": "Gate1", "name": "Gate 1 · 素体与裸头手足", "desc": "洗黑底、日系头基线正/侧/45°、掌弓握持与贴地"},
+    {"id": "Gate1.5", "name": "Gate 1.5 · 面部神态停顿", "desc": "原画50%红青轮廓叠图、反美漫浓妆定量检查与用户拍板"},
     {"id": "Gate2", "name": "Gate 2 · 几何分流与UV", "desc": "三路建模、零重叠UV八项硬断言、轻量静态套壳"},
     {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "原生Emit / cQI正交烘焙、接缝校色与分区暗图"},
     {"id": "Gate4", "name": "Gate 4 · 薄发与物理装配", "desc": "Tressform薄发、发冠断色排查、分区蒙皮与SpringBone"},

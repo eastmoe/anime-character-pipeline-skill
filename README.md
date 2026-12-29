@@ -12,10 +12,10 @@
 
 ```text
 anime-character-pipeline/
-├── SKILL.md                          # 主控路由、七条全局铁律、冲突裁决总则与八道关卡 (Gate 00–Gate 6)
+├── SKILL.md                          # 主控路由、七条全局铁律、面衣分离裁决总则与九道关卡 (含 Gate 1.5 面部神态停顿)
 ├── references/
 │   ├── 01_evidence_and_pose.md       # 立项六维访谈(含工具链/替代方案登记)、终版契约、HTML进度站与拆件
-│   ├── 02_head_body_hands.md         # 素体洗黑底、裸头正/侧/45°转面、眼型四层对位、手掌体积与握持贴地
+│   ├── 02_head_body_hands.md         # 素体洗黑底、反美漫/反浓妆八项面部硬约束、Gate 1.5 原画叠图门控与手掌握持
 │   ├── 03_geometry_and_uv.md         # 三路几何分流、四边面边流算术、防镜像重叠 UV 八项硬断言
 │   ├── 04_ai_tex_and_npr_shaders.md  # 审美分层制造、双轨烘焙 (Emit/cQI)、Tier-Cel/Micro 着色与场景/水体
 │   ├── 05_hair_and_dynamics.md       # 薄面头发联动、发冠断色排查、Head/Spine 跨骨权重与 SpringBone
@@ -28,6 +28,7 @@ anime-character-pipeline/
 | 脚本 | 用途 |
 | :--- | :--- |
 | `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`、`PROJECT_LOG.md` 并生成离线 HTML 进度与成果展示站 |
+| `scripts/check_face_likeness.py` | Gate 1.5 面部神态核验：生成“原画｜50%红青边缘叠图｜3D渲染”三联展板，并定量拦截正面脏灰 3D 阴影、高饱和浓腮红与死黑浓妆眼线 |
 | `scripts/audit_obj_uv.py` | 零 Blender 依赖 OBJ 几何与原生分辨率 UV 八项硬断言审计 |
 | `scripts/scan_bvh_motion.py` | 全时间轴 BVH 相交扫描、已知连接父面对换面追踪、配饰间隙与网格/UV 哈希锁定 |
 | `scripts/check_render_grades.py` | 渲染 PNG 像素级核验（A/B/C 阶梯亮度差、白色暗部 HSV 饱和度、驱动 `Pixel Parity`） |
