@@ -25,12 +25,11 @@
    - 特殊交互与动作范围（如手持武器真实握姿方向、可解系带/换装、日常走跑还是大幅度舞蹈/高抬腿深蹲）。
 5. **维度 E · 终版验收机位与展示交付物**：
    - 终版标准验收视图（如正面全身、背面全身、45° 头部/半身、手部握持特写、腿踝材质特写、顶光/侧逆光旋转测试、全表情口型表）及是否交付多场景演示视频。
-6. **维度 F · 本地工具链路径、MCP 状态与替代工具方案（必须实锤落盘！）**：
+6. **维度 F · 本地工具链路径、MCP 状态与反退化铁律（必须实锤落盘，严禁诱导弃用成熟工具！）**：
    - **Blender 与插件**：`blender.exe` 绝对路径与版本、`blender-mcp` 是否可用、`VRM_Addon_for_Blender` / `mmd_tools` 插件目录；
-   - **2D 生图与正交贴图引擎**：`cH3I`、`cQI`（及 Fun ControlNet）所在目录，或替代方案（如 ComfyUI、云端生图 API、Blender Texture Paint 纯手绘/程序节点）；
-   - **素体与 3D 粗模工具**：`VRoid Studio`（及 `vroid-studio-mcp`）、`Starry3D` 所在目录，或替代方案（如已有底模 `.blend`/`.pmx`、纯 Blender 原生雕塑、Sculta）；
-   - **重拓扑 / UV / 烘焙小工具**：`Ito3D-Workflow`（`retopo / unwrap / guide / bake`）所在目录，或替代方案（如 Blender 原生 LSCM/Pack + Cycles Bake）；
-   - **脚本与媒体环境**：项目 Python 虚拟环境路径（含 `numpy/scipy/shapely/Pillow`）、`ffmpeg/ffprobe` 目录、同级 `tressform` 头发技能是否可用，以及本机 GPU 显存规格（决定波次调度红线）。
+   - **素体与头发专精工具（第一优先推荐！）**：主动扫描本机 Steam/Program Files 下的 `VRoid Studio`（及 `vroid-studio-mcp`），以及当前工作区、相邻项目与 `~/.agents/skills/` 下的 `tressform` 技能！**只要本机存在 `VRoid Studio` / `tressform` / `cQI` / `Ito3D`，在向用户提问时必须将“使用 VRoid 标准日系解剖素体 + tressform 薄发 + cQI/Blender 双轨贴图”列为默认推荐第一项，绝对禁止在选项中诱导用户选“仅用 Blender 原生代码/程序化网格替代 VRoid 与全部工具”！**（即便用户选了“优先本地 Blender，按需调用其他本地工具”，素体与头手足也**必须**调用本机 VRoid 或导入成熟二次元基础素体网格，严禁偷懒退化为纯 Python `orb/tube/loft` 手搓气球橡皮人！）；
+   - **2D 生图、粗模与烘焙小工具**：`cH3I`、`cQI`（及 Fun ControlNet）、`Starry3D`、`Ito3D-Workflow`（`retopo / unwrap / guide / bake`）所在目录或明确替代工具；
+   - **脚本与媒体环境**：项目 Python 虚拟环境路径（含 `numpy/scipy/shapely/Pillow`）、`ffmpeg/ffprobe` 目录及本机 GPU 显存规格。
 
 ### 2. 冻结《终版总验收契约》与初始化实时 HTML 进度站
 

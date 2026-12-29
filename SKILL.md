@@ -11,6 +11,11 @@ description: >-
 
 根据用户任务范围选择最小必要入口，按需读取对应 `references/` 页面与 `scripts/` 工具。只审阅时不改原件；返修或精修一律从实际父版另存新版本工程，保留历史基线。
 
+> [!IMPORTANT]
+> **第零宪法：美术第一（Art-First Supremacy · 严禁“工程数字应试凑数”）**
+> 1. **脚本指标只是底线，原立绘美感才是唯一最高判据**：`UV重叠=0`、`BVH碰撞=0`、`指腹距离=0.75mm` 仅是防止技术事故的必要非充分条件。每次查看渲染图必须与原立绘同部位并排做**美丑与气质自审**——只要出现美漫浓妆凶相、香肠无甲手指、木桩断节脚踝、汤圆脚趾、高频正弦波铁皮褶或树脂泥偶塑料感，哪怕脚本 100% 绿灯也必须判定为**美术不合格**立即重塑！
+> 2. **严禁用 `orb / tube / loft` 数学原语从零手搓人体与断肢积木**：**绝对禁止**脱离成熟二次元人体拓扑基线（如 `VRoid Studio` 或授权标准二游素体），用球体、圆管或简单截面放样拼凑人头、手掌+五指、小腿+脚踝+脚掌+脚趾！四肢皮肤（臂-腕-掌-蹼-指、腿-内外踝-跟腱-足背足弓-趾）必须是连续焊接流形且具备指甲/趾甲细节（由 [audit_anatomy_aesthetics.py](scripts/audit_anatomy_aesthetics.py) 硬断言一票否决）。
+
 ## 一、 全局七条铁律（任何阶段不可违背）
 
 1. **开工先对齐并冻结《终版总验收契约》与《本地工具链清单》（严禁阶段验收顶替终版验收）**：拿到立绘新建角色（或启动大改）时，若用户未完整指明终版规格与环境，**必须先向用户提问确认六大核心项（体型比例、独立着色工艺档位、交付载体/引擎、重点材质与动作预期、成片规格、以及本地工具链/MCP/替代工具路径）**，生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、持续追加的 `00_Acceptance/PROJECT_LOG.md` 以及实时可视化网页 `progress_hub/index.html`（用 [update_progress_site.py](scripts/update_progress_site.py) 维护，每完成一关或一轮精修必须同步刷新网页）。阶段门控（Stage Gate）仅代表工序准出，封版必须逐条核销 `FINAL_ACCEPTANCE.md`。
@@ -47,7 +52,7 @@ description: >-
 | 当前任务类型 | 必读参考页 | 配套核心探针 / 审计脚本 |
 | :--- | :--- | :--- |
 | **立项六维访谈（含工具链与替代方案登记）、终版契约、HTML进度站、立绘证据分级与拆件** | [01_evidence_and_pose.md](references/01_evidence_and_pose.md) | [update_progress_site.py](scripts/update_progress_site.py) · [image_sets.py](scripts/image_sets.py) · [fit_views.py](scripts/fit_views.py) |
-| **素体洗黑底、反美漫/反浓妆日系面部与眼部八项硬约束、Gate 1.5 原画叠图神态停顿、手掌与握持** | [02_head_body_hands.md](references/02_head_body_hands.md) | [check_face_likeness.py](scripts/check_face_likeness.py) · [outline_probe.py](scripts/outline_probe.py) · [eye_section.py](scripts/eye_section.py) · [hand_views.py](scripts/hand_views.py) |
+| **素体洗黑底、反美漫面部八项约束、手足指甲/脚踝骨点硬标准、Gate 1.5 三大灵魂特写停顿** | [02_head_body_hands.md](references/02_head_body_hands.md) | [audit_anatomy_aesthetics.py](scripts/audit_anatomy_aesthetics.py) · [check_face_likeness.py](scripts/check_face_likeness.py) · [outline_probe.py](scripts/outline_probe.py) · [eye_section.py](scripts/eye_section.py) · [hand_views.py](scripts/hand_views.py) |
 | **部件三路分流、四边面边流算术、防镜像重叠 UV 与轻量静态套壳预检** | [03_geometry_and_uv.md](references/03_geometry_and_uv.md) | [audit_obj_uv.py](scripts/audit_obj_uv.py) · [flow_probe.py](scripts/flow_probe.py) · [uv_probe.py](scripts/uv_probe.py) · [garment_section.py](scripts/garment_section.py) |
 | **审美分层制造（安静大面/频率预算）、cQI 与原生 Emit 双轨烘焙、NPR 法线代理、商业多通道与场景/水体** | [04_ai_tex_and_npr_shaders.md](references/04_ai_tex_and_npr_shaders.md) | [check_render_grades.py](scripts/check_render_grades.py) · [scene_probe.py](scripts/scene_probe.py) |
 | **薄面头发造型（联动 `/tref`）、软边与穿出遮罩、发冠断色排查、Head/Spine 混合权重与 SpringBone** | [05_hair_and_dynamics.md](references/05_hair_and_dynamics.md) + 同级 [../tressform/SKILL.md](../tressform/SKILL.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · `../tressform/scripts/inspect_hair.py` |
@@ -61,8 +66,8 @@ description: >-
 
 0. **Gate 00（立项六维访谈、工具链登记、终版契约冻结与进度站初始化）**：向用户提问明确**体型比例、独立着色工艺档位（`Tier-Cel` vs `Tier-Micro`）、交付载体/引擎、重点材质/动作预期、成片规格、以及本地工具链/MCP 路径或替代方案**六项内容 → 运行 `update_progress_site.py init` 生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`（含工具链路径表）、`PROJECT_LOG.md` 与可视化追踪网站 `progress_hub/index.html`（见 [01](references/01_evidence_and_pose.md)）。
 1. **Gate 0（设定与拆件）**：主参考图降采样防 OOM → 标准正背 A/T-Pose（核实左右不对称件未镜像翻转） → 拆件后跑《结构拓扑核对表》确认星角数、露背开口、前后摆高差与原设 100% 一致，同步更新进度站（见 [01](references/01_evidence_and_pose.md)）。
-2. **Gate 1（素体、裸头骨相与手足）**：基于成熟日系二游/VRoid 拓扑头基线（**严禁从零用球体/体素硬捏欧美盲盒包子头**）清除内搭残留黑底 → 过无发裸头正/90°正侧/45°灰模关卡与耳廓内收 → 套蓬裙粗壳校核下肢粗细比例 → 校核大小鱼际/指蹼弧、落脚贴地与手持道具真实对掌握姿（指腹间隙 `0.5–1.0 mm`）（见 [02](references/02_head_body_hands.md)）。
-3. **Gate 1.5（【强制停顿 Hard Stop】面部与眼睛 2D 立绘像素叠图 & 神态还原门控）**：在制作全身复杂服装贴图与物理之前，**必须先完成带五官着色的头部试渲**，遵循《反美漫/反浓妆八项面部硬约束》，运行 `check_face_likeness.py` 输出 **`原画特写 | 50% 红青轮廓叠图 | 3D 正面渲染` 三联神态核验板**（核验内外眦垂/挑倾角、大虹膜占比、非纯黑柔和睫毛、零眼窝鼻翼脏灰 AO、清透淡腮红与符号化点鼻细线嘴），**出图后立即停止（Hard Stop）交用户确认“可爱度与神态像不像”**——用户未点头通过前，严禁往下推进（见 [02](references/02_head_body_hands.md)）。
+2. **Gate 1（成熟素体基线、裸头骨相与连续手足解剖）**：优先调用 `VRoid Studio` 或授权日系素体（**严禁球管原语手搓断肢橡皮人**）并洗净内搭残留黑底 → 过无发裸头正/90°正侧/45°灰模关卡与耳廓内收 → 套蓬裙粗壳校核下肢曲线 → 塑出**连续焊接手掌指蹼+五指指甲**、**连续内外踝骨+跟腱+足背足弓+五趾趾甲**、落脚贴地与自然阶梯斜握杖姿（运行 `audit_anatomy_aesthetics.py --strict` 硬检验）（见 [02](references/02_head_body_hands.md)）。
+3. **Gate 1.5（【强制停顿 Hard Stop】面部叠图 + 含甲握姿手 + 连续脚踝 三大灵魂特写门控）**：在制作全身复杂服装贴图与物理之前，**必须先渲染并交付三张核心美术特写**：① `check_face_likeness.py` 生成的 `原画｜50%红青叠图｜3D正面` 面部神态板；② 露出指甲盖与阶梯指节的自然握杖手部特写；③ 露出连续内外踝骨、跟腱收束、精致五趾与正确小比例配饰的脚踝特写。**附文字版《反泥偶/反香肠指/反木桩踝美术自审》后立即停止（Hard Stop）交用户确认美感**——用户未认可前严禁往下推进（见 [02](references/02_head_body_hands.md)）。
 4. **Gate 2（智能几何分流、零缺陷 UV 与静态套壳预检）**：仅饱满闭合有机大块走 `Starry3D`；露背衣身、多层衬裙、对称硬饰、直杆丝带直接走 Blender 原生裁片/参数化建模（含真实开口间隙与四边面边流检验）；连脚长袜走素体拓扑外推。全部低模通过 `audit_obj_uv.py --strict` 八项硬断言，并完成**轻量静态套壳尺度预检**（动态物理留至 Gate 4/6，不在贴图前深陷权重调优）（见 [03](references/03_geometry_and_uv.md)）。
 5. **Gate 3（双轨烘焙、分区暗图与颈缝校色）**：原生规则配件直接用 **Blender 节点 + Cycles `Emit` 确定性烘焙**；复杂服饰走 `Ito3D guide` → `cQI (1440²) + Fun ControlNet`（柔布 Depth / 硬饰蝴蝶结细带 Canny）→ Alpha 腐蚀交集 → `Ito3D bake` + 74 视角零漏色、环向花纹接缝校色及**按色区逐像素暗图 `shade.png`**（防深蓝二次乘黑）（见 [04](references/04_ai_tex_and_npr_shaders.md)）。
 6. **Gate 4（薄面头发与物理装配）**：调用 `/tref` 制作大-中-小节奏薄面发片（禁 `Solidify`、弱描边、底发内退 `4–6 mm`），校验发冠断色；完成贴身传递、代理锥裙骨、三顶点刚体挂点与 Head/Spine 渐变混合发骨链（见 [05](references/05_hair_and_dynamics.md)）。

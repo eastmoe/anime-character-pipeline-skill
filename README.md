@@ -28,6 +28,7 @@ anime-character-pipeline/
 | 脚本 | 用途 |
 | :--- | :--- |
 | `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`、`PROJECT_LOG.md` 并生成离线 HTML 进度与成果展示站 |
+| `scripts/audit_anatomy_aesthetics.py` | Gate 1/1.5 解剖与防泥偶硬门控：一票否决球管断肢拼接（手掌/手指/小腿/脚掌/脚趾未焊接）、缺失指甲/趾甲结构、以及低采样 Cycles 纯写实 PBR 蜡像感配置 |
 | `scripts/check_face_likeness.py` | Gate 1.5 面部神态核验：生成“原画｜50%红青边缘叠图｜3D渲染”三联展板，并定量拦截正面脏灰 3D 阴影、高饱和浓腮红与死黑浓妆眼线 |
 | `scripts/audit_obj_uv.py` | 零 Blender 依赖 OBJ 几何与原生分辨率 UV 八项硬断言审计 |
 | `scripts/scan_bvh_motion.py` | 全时间轴 BVH 相交扫描、已知连接父面对换面追踪、配饰间隙与网格/UV 哈希锁定 |
