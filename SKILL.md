@@ -13,7 +13,7 @@ description: >-
 
 ## 一、 全局七条铁律（任何阶段不可违背）
 
-1. **开工先对齐并冻结《终版总验收契约》（严禁阶段验收顶替终版验收）**：拿到立绘新建角色（或启动大改）时，若用户未完整指明终版规格，**必须先向用户提问确认核心目标（体型比例、独立着色工艺档位、交付载体/引擎、重点材质与动作预期、成片规格）**，生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、持续追加的 `00_Acceptance/PROJECT_LOG.md` 以及实时可视化网页 `progress_hub/index.html`（用 [update_progress_site.py](scripts/update_progress_site.py) 维护，每完成一关或一轮精修必须同步刷新网页）。阶段门控（Stage Gate）仅代表工序准出，封版必须逐条核销 `FINAL_ACCEPTANCE.md`。
+1. **开工先对齐并冻结《终版总验收契约》与《本地工具链清单》（严禁阶段验收顶替终版验收）**：拿到立绘新建角色（或启动大改）时，若用户未完整指明终版规格与环境，**必须先向用户提问确认六大核心项（体型比例、独立着色工艺档位、交付载体/引擎、重点材质与动作预期、成片规格、以及本地工具链/MCP/替代工具路径）**，生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、持续追加的 `00_Acceptance/PROJECT_LOG.md` 以及实时可视化网页 `progress_hub/index.html`（用 [update_progress_site.py](scripts/update_progress_site.py) 维护，每完成一关或一轮精修必须同步刷新网页）。阶段门控（Stage Gate）仅代表工序准出，封版必须逐条核销 `FINAL_ACCEPTANCE.md`。
 2. **“体型比例”与“着色/微表面工艺”双轴正交（严禁按头身比瞎猜材质档位）**：角色的**头身比/体型**（如 4 头身轻萝莉 vs 7.5 头身成女）与**视觉材质工艺档位**（`Tier-Cel` 清透平涂赛璐璐 vs `Tier-Micro` 商业二游混合微表面，如纳西妲/可莉/艾尔黛拉式的“4 头身 + 高精微表面多通道材质”）**完全独立正交**，必须在立项时显式分开指定，禁止因角色是短身/Q 版就擅自简化几何层次或洗平微表面质感。
 3. **证据主次分级**：角色原设立绘决定造型与细节；标准正背姿态图（`01`）约束全身比例；衍生拆图（`03`）仅补遮挡区，**严禁覆盖原设可见的星角数、露背/开口、正背朝向与裙层露边高度**。缺原设侧面时，分开报告“转面自洽”与“造型还原度”。其他角色参考模型仅借建模布线与着色工艺，不移植其比例或配色。
 4. **返修先复现 + 留不动对照**：动手前用一行写清 **`要改的可见差异 / 不能跟着动的对照部位 / 哪一机位或动作能揭错`**。旧稿也能轻易通过的检查不能用来宣布修好；先撤前景遮挡（手、武器、刘海）查裸件，再恢复成片复核。
@@ -44,7 +44,7 @@ description: >-
 
 | 当前任务类型 | 必读参考页 | 配套核心探针 / 审计脚本 |
 | :--- | :--- | :--- |
-| **立项访谈冻结《终版总验收契约》、初始化实时 HTML 进度站、立绘证据分级与拆件** | [01_evidence_and_pose.md](references/01_evidence_and_pose.md) | [update_progress_site.py](scripts/update_progress_site.py) · [image_sets.py](scripts/image_sets.py) · [fit_views.py](scripts/fit_views.py) |
+| **立项六维访谈（含工具链与替代方案登记）、终版契约、HTML进度站、立绘证据分级与拆件** | [01_evidence_and_pose.md](references/01_evidence_and_pose.md) | [update_progress_site.py](scripts/update_progress_site.py) · [image_sets.py](scripts/image_sets.py) · [fit_views.py](scripts/fit_views.py) |
 | **素体起稿与清洗、裸头正/侧/45°转面、眼部四层对位、手掌弓蹼与握持贴地** | [02_head_body_hands.md](references/02_head_body_hands.md) | [outline_probe.py](scripts/outline_probe.py) · [eye_section.py](scripts/eye_section.py) · [hand_views.py](scripts/hand_views.py) |
 | **部件三路分流、四边面边流算术、防镜像重叠 UV 与轻量静态套壳预检** | [03_geometry_and_uv.md](references/03_geometry_and_uv.md) | [audit_obj_uv.py](scripts/audit_obj_uv.py) · [flow_probe.py](scripts/flow_probe.py) · [uv_probe.py](scripts/uv_probe.py) · [garment_section.py](scripts/garment_section.py) |
 | **审美分层制造（安静大面/频率预算）、cQI 与原生 Emit 双轨烘焙、NPR 法线代理、商业多通道与场景/水体** | [04_ai_tex_and_npr_shaders.md](references/04_ai_tex_and_npr_shaders.md) | [check_render_grades.py](scripts/check_render_grades.py) · [scene_probe.py](scripts/scene_probe.py) |
@@ -57,7 +57,7 @@ description: >-
 
 从零制作完整角色时，严格按以下关卡推进；**每完成一关必须调用 `update_progress_site.py` 追加日志并刷新 `progress_hub/index.html`**，前一关未过硬断言禁止进入下一关：
 
-0. **Gate 00（立项访谈、终版总验收契约冻结与进度站初始化）**：向用户提问明确**体型比例、独立着色工艺档位（`Tier-Cel` vs `Tier-Micro`）、交付载体/引擎、重点材质/动作预期、成片规格**五项终版目标 → 运行 `update_progress_site.py init` 生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、`PROJECT_LOG.md` 与可视化追踪网站 `progress_hub/index.html`（见 [01](references/01_evidence_and_pose.md)）。
+0. **Gate 00（立项六维访谈、工具链登记、终版契约冻结与进度站初始化）**：向用户提问明确**体型比例、独立着色工艺档位（`Tier-Cel` vs `Tier-Micro`）、交付载体/引擎、重点材质/动作预期、成片规格、以及本地工具链/MCP 路径或替代方案**六项内容 → 运行 `update_progress_site.py init` 生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`（含工具链路径表）、`PROJECT_LOG.md` 与可视化追踪网站 `progress_hub/index.html`（见 [01](references/01_evidence_and_pose.md)）。
 1. **Gate 0（设定与拆件）**：主参考图降采样防 OOM → 标准正背 A/T-Pose（核实左右不对称件未镜像翻转） → 拆件后跑《结构拓扑核对表》确认星角数、露背开口、前后摆高差与原设 100% 一致，同步更新进度站（见 [01](references/01_evidence_and_pose.md)）。
 2. **Gate 1（素体、裸头与手足）**：VRoid 毛坯清除基础内搭残留黑底 → 过无发裸头正/90°正侧/45°灰模关卡、眼部四层递进对位与耳廓内收 → 套蓬裙粗壳校核下肢粗细比例 → 校核大小鱼际/指蹼弧、落脚贴地与手持道具真实对掌握姿（指腹间隙 `0.5–1.0 mm`）（见 [02](references/02_head_body_hands.md)）。
 3. **Gate 2（智能几何分流、零缺陷 UV 与静态套壳预检）**：仅饱满闭合有机大块走 `Starry3D`；露背衣身、多层衬裙、对称硬饰、直杆丝带直接走 Blender 原生裁片/参数化建模（含真实开口间隙与四边面边流检验）；连脚长袜走素体拓扑外推。全部低模通过 `audit_obj_uv.py --strict` 八项硬断言，并完成**轻量静态套壳尺度预检**（动态物理留至 Gate 4/6，不在贴图前深陷权重调优）（见 [03](references/03_geometry_and_uv.md)）。

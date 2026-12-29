@@ -2,6 +2,7 @@
 
 Subcommands:
   init       Initialize 00_Acceptance/{project_state.json, FINAL_ACCEPTANCE.md, PROJECT_LOG.md} and progress_hub/index.html
+  set-tools  Add or update registered local toolchain / MCP / alternative tool paths, then rebuild docs & HTML
   log        Record a stage update / iteration log with metrics, renders/videos, and deliverables, then rebuild docs & HTML
   check-item Update verification status and evidence of a Final Acceptance criterion, then rebuild docs & HTML
   build      Re-render FINAL_ACCEPTANCE.md, PROJECT_LOG.md, and progress_hub/index.html from project_state.json
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_GATES: list[dict[str, str]] = [
-    {"id": "Gate00", "name": "Gate 00 · 立项契约", "desc": "五维访谈、比例×着色双轴锁定、终版验收冻结"},
+    {"id": "Gate00", "name": "Gate 00 · 立项契约", "desc": "六维访谈、比例×着色双轴、工具链登记、终版验收冻结"},
     {"id": "Gate0", "name": "Gate 0 · 设定与拆件", "desc": "正背姿态对齐、拆图结构拓扑核对表"},
     {"id": "Gate1", "name": "Gate 1 · 素体与裸头手足", "desc": "洗黑底、裸头正/侧/45°、眼四层、掌弓握持与贴地"},
     {"id": "Gate2", "name": "Gate 2 · 几何分流与UV", "desc": "三路建模、零重叠UV八项硬断言、轻量静态套壳"},
@@ -87,11 +88,26 @@ def render_final_acceptance_md(state: dict[str, Any]) -> str:
         f"| **契约冻结时间** | `{meta['created_at']}` |",
         f"| **最近同步时间** | `{meta['updated_at']}` |",
         "",
-        "## 二、 终版总验收逐条核销清单（Final Acceptance Checklist）",
+        "## 二、 本地工具链与替代方案登记表（Toolchain & Alternatives）",
         "",
-        "| # | 终版验收条款 | 状态 | 实测核销证据 | 备注 |",
-        "|---:|:---|:---:|:---|:---|",
+        "| 工具类别 | 确认路径 / MCP 状态 / 替代方案 |",
+        "| :--- | :--- |",
     ]
+    tools = state.get("tools") or []
+    if tools:
+        for t in tools:
+            lines.append(f"| **{t['label']}** | `{t['value']}` |")
+    else:
+        lines.append("| *(未登记)* | 请在 Gate 00 访谈确认后运行 `set-tools` 补录 |")
+    lines.extend(
+        [
+            "",
+            "## 三、 终版总验收逐条核销清单（Final Acceptance Checklist）",
+            "",
+            "| # | 终版验收条款 | 状态 | 实测核销证据 | 备注 |",
+            "|---:|:---|:---:|:---|:---|",
+        ]
+    )
     badge_map = {
         "pending": "⏳ 待核销",
         "pass": "✅ 通过",
@@ -180,6 +196,12 @@ def render_html_hub(state: dict[str, Any], project_dir: Path, hub_dir: Path) -> 
             f'<td><span class="pill pill-{st}">{st_label.get(c["status"], st)}</span></td>'
             f"<td>{ev_html}</td><td>{escape(c.get('note') or '—')}</td></tr>"
         )
+
+    tool_rows: list[str] = []
+    for t in state.get("tools") or []:
+        tool_rows.append(f"<tr><td><b>{escape(t['label'])}</b></td><td><code>{escape(t['value'])}</code></td></tr>")
+    if not tool_rows:
+        tool_rows.append("<tr><td colspan='2' style='color:var(--muted)'>尚未登记本地工具链路径，请通过 set-tools 补录。</td></tr>")
 
     log_cards: list[str] = []
     for entry in reversed(logs):
@@ -321,6 +343,12 @@ a:hover {{ text-decoration: underline; }}
     <tbody>{"".join(crit_rows)}</tbody>
   </table>
 
+  <h2>本地工具链与替代方案登记表（Toolchain &amp; Alternatives）</h2>
+  <table>
+    <thead><tr><th style="width:200px">工具类别</th><th>确认路径 / MCP 状态 / 替代方案</th></tr></thead>
+    <tbody>{"".join(tool_rows)}</tbody>
+  </table>
+
   <h2>全链路八道关卡进度（Gate 00 – Gate 6）</h2>
   <div class="gates-grid">{"".join(gate_cards)}</div>
 
@@ -373,8 +401,13 @@ def main() -> int:
     p_init.add_argument("--shader-tier", required=True, help="Orthogonal shading tier ('Tier-Cel' or 'Tier-Micro')")
     p_init.add_argument("--target-runtime", required=True, help="Target delivery runtime/engine")
     p_init.add_argument("--master-ref", default="", help="Relative path to master reference image")
+    p_init.add_argument("--tool", nargs="*", default=[], help="Local tool / MCP / alternative registry entries: CATEGORY=PATH_OR_ALT")
     p_init.add_argument("--criteria", nargs="+", required=True, help="List of frozen final acceptance criteria")
     p_init.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing project_state.json")
+
+    p_tools = sub.add_parser("set-tools", help="Add or update local toolchain / MCP / alternative tool paths")
+    p_tools.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
+    p_tools.add_argument("--tool", nargs="+", required=True, help="CATEGORY=PATH_OR_ALT entries to add or update")
 
     p_log = sub.add_parser("log", help="Append stage milestone/iteration log and refresh HTML site")
     p_log.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
@@ -407,6 +440,7 @@ def main() -> int:
         ts = now_iso()
         gates = [dict(g, status="done" if g["id"] == "Gate00" else "pending") for g in DEFAULT_GATES]
         init_media = [{"label": "主参考立绘", "value": args.master_ref}] if args.master_ref else []
+        tools_list = parse_kv_list(args.tool, "tool")
         state: dict[str, Any] = {
             "meta": {
                 "title": args.title,
@@ -417,6 +451,7 @@ def main() -> int:
                 "created_at": ts,
                 "updated_at": ts,
             },
+            "tools": tools_list,
             "gates": gates,
             "criteria": [
                 {"text": c.strip(), "status": "pending", "evidence": "", "note": ""}
@@ -427,11 +462,12 @@ def main() -> int:
                 {
                     "timestamp": ts,
                     "gate": "Gate00",
-                    "title": "立项访谈完成，冻结《终版模型总验收契约》",
-                    "summary": f"锁定体型比例【{args.proportion}】× 着色工艺档位【{args.shader_tier}】× 交付载体【{args.target_runtime}】，共冻结 {len(args.criteria)} 项终版验收条款。",
+                    "title": "立项访谈完成，冻结《终版模型总验收契约》与工具链清单",
+                    "summary": f"锁定体型比例【{args.proportion}】× 着色工艺档位【{args.shader_tier}】× 交付载体【{args.target_runtime}】，登记 {len(tools_list)} 项工具链路径，共冻结 {len(args.criteria)} 项终版验收条款。",
                     "metrics": [
                         {"label": "体型比例", "value": args.proportion},
                         {"label": "着色档位", "value": args.shader_tier},
+                        {"label": "已登记工具", "value": str(len(tools_list))},
                         {"label": "终验条款数", "value": str(len(args.criteria))},
                     ],
                     "media": init_media,
@@ -444,6 +480,19 @@ def main() -> int:
         return 0
 
     state = load_state(project_dir)
+
+    if args.cmd == "set-tools":
+        incoming = parse_kv_list(args.tool, "tool")
+        existing = {t["label"]: t for t in (state.get("tools") or [])}
+        order = [t["label"] for t in (state.get("tools") or [])]
+        for item in incoming:
+            if item["label"] not in existing:
+                order.append(item["label"])
+            existing[item["label"]] = item
+        state["tools"] = [existing[k] for k in order]
+        sync_outputs(project_dir, state)
+        print(f"[OK] Updated {len(incoming)} toolchain entries (total={len(state['tools'])}) and refreshed progress_hub/index.html")
+        return 0
 
     if args.cmd == "log":
         if args.gate_status:

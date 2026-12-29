@@ -8,9 +8,9 @@
 
 **核心教训**：各工序的“阶段门控（Stage Gate，如 UV 零重叠、单步烘焙零漏色）”只能保证中间产物不坏，**绝不能顶替用户心目中的终版交付标准**。开工时若跳过目标访谈或把“4 头身萝莉体型”想当然等同于“平涂赛璐璐简化材质”，会导致全流程走完后返工五六版。
 
-### 1. 开工必问的五维立项清单（用户未明确时必须先提问，禁止脑补！）
+### 1. 开工必问的六维立项清单（用户未明确时必须先提问，禁止脑补！）
 
-收到角色立绘或新建请求后，先快速读图拆解视觉特征，随即向用户集中确认以下 **5 个正交目标维度**（可使用结构化提问工具，给出合理推荐项供用户拍板）：
+收到角色立绘或新建请求后，先快速读图拆解视觉特征（可顺手做一次只读探测预填常见工具路径供用户确认），随即向用户集中确认以下 **6 个独立维度**（可使用结构化提问工具，给出合理推荐项供用户拍板）：
 
 1. **维度 A · 体型比例与骨相基线**（只决定头身比与形体肉感，不决定材质复杂度！）：
    - 例：`3.5–4.5 头身` 轻萝莉/短身（如纳西妲、可莉、艾尔黛拉比例）、`5.5–6.5 头身` 少女、`7.5–8.5 头身` 修长成女/成男；是否有授权参考模型用于对照骨相/腿围比例。
@@ -25,10 +25,16 @@
    - 特殊交互与动作范围（如手持武器真实握姿方向、可解系带/换装、日常走跑还是大幅度舞蹈/高抬腿深蹲）。
 5. **维度 E · 终版验收机位与展示交付物**：
    - 终版标准验收视图（如正面全身、背面全身、45° 头部/半身、手部握持特写、腿踝材质特写、顶光/侧逆光旋转测试、全表情口型表）及是否交付多场景演示视频。
+6. **维度 F · 本地工具链路径、MCP 状态与替代工具方案（必须实锤落盘！）**：
+   - **Blender 与插件**：`blender.exe` 绝对路径与版本、`blender-mcp` 是否可用、`VRM_Addon_for_Blender` / `mmd_tools` 插件目录；
+   - **2D 生图与正交贴图引擎**：`cH3I`、`cQI`（及 Fun ControlNet）所在目录，或替代方案（如 ComfyUI、云端生图 API、Blender Texture Paint 纯手绘/程序节点）；
+   - **素体与 3D 粗模工具**：`VRoid Studio`（及 `vroid-studio-mcp`）、`Starry3D` 所在目录，或替代方案（如已有底模 `.blend`/`.pmx`、纯 Blender 原生雕塑、Sculta）；
+   - **重拓扑 / UV / 烘焙小工具**：`Ito3D-Workflow`（`retopo / unwrap / guide / bake`）所在目录，或替代方案（如 Blender 原生 LSCM/Pack + Cycles Bake）；
+   - **脚本与媒体环境**：项目 Python 虚拟环境路径（含 `numpy/scipy/shapely/Pillow`）、`ffmpeg/ffprobe` 目录、同级 `tressform` 头发技能是否可用，以及本机 GPU 显存规格（决定波次调度红线）。
 
 ### 2. 冻结《终版总验收契约》与初始化实时 HTML 进度站
 
-用户确认上述 5 项回答后，**在执行任何生图或建模命令前**，调用 [update_progress_site.py](../scripts/update_progress_site.py) 初始化项目验收与追踪目录：
+用户确认上述 6 项回答后，**在执行任何生图或建模命令前**，调用 [update_progress_site.py](../scripts/update_progress_site.py) 初始化项目验收、工具链登记表与追踪目录：
 
 ```powershell
 & .venv-step5\Scripts\python.exe .agents/skills/anime-character-pipeline/scripts/update_progress_site.py init `
@@ -36,6 +42,13 @@
   --proportion "4.4头身轻萝莉" --shader-tier "Tier-Micro (商业二游混合微表面)" `
   --target-runtime "Blender 5.3 (EEVEE + Cycles) & VRM 1.0 预备" `
   --master-ref "00_Master_Ref/master_ref_3x4.png" `
+  --tool "Blender=C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe (5.3.1) + blender-mcp" `
+         "Python=.venv-step5\Scripts\python.exe" `
+         "2D生图=cH3I (C:\Users\...\Documents\cH3I) / cQI+FunCN (C:\Users\...\Documents\cQI)" `
+         "素体与粗模=VRoid Studio + MCP / Starry3D (C:\Users\...\Documents\Starry3D)" `
+         "重拓扑与烘焙=Ito3D-Workflow (C:\Users\...\Documents\Ito3D-Workflow)" `
+         "头发技能=tressform (.agents/skills/tressform)" `
+         "GPU显存=NVIDIA Tesla V100 32GB (单卡分波次串行)" `
   --criteria "面部无正午顶光水平碎影且鼻唇转面立体" "白发与白边暗部零发紫(HSV S<=0.12)" "同色服饰金属/皮革/布料/黑丝反射清晰分化" "右手真实对掌握杖(指腹间隙0.5-1mm)且全帧零新增穿模"
 ```
 

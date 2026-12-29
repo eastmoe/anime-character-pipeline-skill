@@ -14,7 +14,7 @@
 anime-character-pipeline/
 ├── SKILL.md                          # 主控路由、七条全局铁律、冲突裁决总则与八道关卡 (Gate 00–Gate 6)
 ├── references/
-│   ├── 01_evidence_and_pose.md       # 立项五维访谈、终版总验收契约、HTML进度站、证据分级与拆件
+│   ├── 01_evidence_and_pose.md       # 立项六维访谈(含工具链/替代方案登记)、终版契约、HTML进度站与拆件
 │   ├── 02_head_body_hands.md         # 素体洗黑底、裸头正/侧/45°转面、眼型四层对位、手掌体积与握持贴地
 │   ├── 03_geometry_and_uv.md         # 三路几何分流、四边面边流算术、防镜像重叠 UV 八项硬断言
 │   ├── 04_ai_tex_and_npr_shaders.md  # 审美分层制造、双轨烘焙 (Emit/cQI)、Tier-Cel/Micro 着色与场景/水体

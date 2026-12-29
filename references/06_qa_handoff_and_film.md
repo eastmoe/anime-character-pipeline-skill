@@ -12,7 +12,7 @@
 2. **核实材质总开关与打包态**：运行 [scene_probe.py](../scripts/scene_probe.py) 或材质回读脚本，检查全部在用材质的主开关（例如 VRM `MToon` 总开关是否漏开、贴图色彩空间是否为 `sRGB / Non-Color`、`packed_files` 是否齐全、`missing_images == 0`）。
 3. **核实骨骼轴向与时间轴帧真值**：读取 `Armature.matrix_world` 与关键骨（`Head / UpperArm / Hand`）的 `matrix_local` 换算旋转轴；逐个跳转时间轴 Marker 实看姿态（实战中曾出现标名 `Bow` 鞠躬的第 73 帧实际是后仰！）。
 4. **核实修改器视口/渲染一致性**：确认描边反壳、细分级别、穿出遮罩、`Decimate` 减面在 Viewport 与 Render 下开关一致，实时物理版与烘焙回放版未发生双重解算。
-5. **跑基线快照并核对《终版总验收契约》**：阅读项目根目录 `00_Acceptance/FINAL_ACCEPTANCE.md`、`PROJECT_LOG.md` 与 `progress_hub/index.html`，确认当前体型比例、着色工艺档位（`Tier-Cel` vs `Tier-Micro`）与交付运行时约束；在未做任何修改前先跑一遍当前帧渲染与全帧碰撞基线，区分“既有结构连接重叠”与“待修穿模”。
+5. **跑基线快照并核对《终版总验收契约》与《工具链登记表》**：优先读取项目根目录 `00_Acceptance/FINAL_ACCEPTANCE.md`、`project_state.json`、`PROJECT_LOG.md` 与 `progress_hub/index.html`，直接复用其中已冻结的**本地工具链/MCP/替代工具路径**（避免盲目扫盘或调用错版本），确认体型比例、着色工艺档位（`Tier-Cel` vs `Tier-Micro`）与交付运行时约束；在未做任何修改前先跑一遍当前帧渲染与全帧碰撞基线，区分“既有结构连接重叠”与“待修穿模”。
 
 ---
 
