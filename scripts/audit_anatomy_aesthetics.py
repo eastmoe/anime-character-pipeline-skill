@@ -470,6 +470,67 @@ def inspect_render_and_skin_shaders(scene: bpy.types.Scene, meshes: list[bpy.typ
     }
 
 
+def inspect_commercial_game_gaps(meshes: list[bpy.types.Object]) -> dict[str, Any]:
+    """Diagnose commercial anime game quality gaps (Genshin / NTE / WuWa / Nyxie benchmark):
+    1. Flat-shaded faceted meshes ('disco-ball bell / crumpled foil ornament' where polygons lack smooth shading).
+    2. Main garments relying on a single sRGB albedo texture without Normal/Roughness/ID/MatCap data channels.
+    3. Uniform untapered / untinted outlines (Solidify outline modifiers missing vertex_group tapering, or
+       flat single-color outline materials without albedo texture color-tinting).
+    """
+    char_meshes = [o for o in meshes if not is_env_mesh(o) and "outline" not in o.name.lower()]
+    flat_faceted_meshes: list[str] = []
+    single_d_only_garments: list[str] = []
+    untapered_outline_mods: list[str] = []
+    untinted_outline_mats: set[str] = set()
+
+    for obj in char_meshes:
+        mesh: bpy.types.Mesh = obj.data
+        n_polys = len(mesh.polygons)
+        if n_polys >= 24:
+            smooth_flags = [bool(p.use_smooth) for p in mesh.polygons]
+            flat_ratio = 1.0 - (sum(smooth_flags) / n_polys)
+            if flat_ratio > 0.50:
+                flat_faceted_meshes.append(f"{obj.name}(flat={round(flat_ratio * 100)}%/{n_polys}f)")
+
+        for mod in obj.modifiers:
+            if mod.type == "SOLIDIFY" and (mod.use_flip_normals or "outline" in mod.name.lower() or "ink" in mod.name.lower()):
+                if not getattr(mod, "vertex_group", ""):
+                    untapered_outline_mods.append(f"{obj.name}:{mod.name}")
+
+        low = obj.name.lower()
+        is_main_garment = any(k in low for k in ("c01", "c02", "c03", "bodice", "skirt", "dress", "coat", "jacket", "corset"))
+        for slot in obj.material_slots:
+            mat = slot.material
+            if mat is None or mat.node_tree is None:
+                continue
+            mlow = mat.name.lower()
+            nodes = [n for n in mat.node_tree.nodes if not n.mute]
+            tex_nodes = [n for n in nodes if n.type == "TEX_IMAGE" and getattr(n, "image", None) is not None]
+
+            if any(k in mlow for k in ("ink", "outline")):
+                if len(tex_nodes) == 0:
+                    untinted_outline_mats.add(mat.name)
+                continue
+
+            if is_main_garment:
+                has_noncolor_or_normal = any(
+                    n.type in {"NORMAL_MAP", "BUMP"}
+                    for n in nodes
+                ) or any(
+                    getattr(n.image.colorspace_settings, "name", "") not in {"sRGB", ""}
+                    for n in tex_nodes
+                )
+                if not has_noncolor_or_normal:
+                    single_d_only_garments.append(f"{obj.name}:{mat.name}")
+
+    return {
+        "flat_shaded_disco_faceted_meshes": sorted(flat_faceted_meshes),
+        "single_d_map_garments_missing_normal_or_p_data": sorted(set(single_d_only_garments)),
+        "untapered_outline_modifiers_without_vertex_group": sorted(untapered_outline_mods),
+        "untinted_solid_color_outline_materials": sorted(untinted_outline_mats),
+    }
+
+
 def main() -> int:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
@@ -489,6 +550,16 @@ def main() -> int:
     )
     parser.add_argument("--max-float-gap-mm", type=float, default=45.0, help="Max allowed gap (mm) before a mesh is flagged as floating in mid-air")
     parser.add_argument("--max-skirt-flare-deg", type=float, default=43.0, help="Max allowed outer skirt flare half-angle in degrees")
+    parser.add_argument(
+        "--commercial-audit",
+        action="store_true",
+        help="Include commercial anime game benchmark gap diagnostics (flat-faceted ornaments, D-only garments, untinted/untapered outlines)",
+    )
+    parser.add_argument(
+        "--strict-commercial",
+        action="store_true",
+        help="Treat commercial anime game benchmark gaps as strict exit-1 violations",
+    )
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 if any anatomy or clay-look violation is found")
     parser.add_argument("--out", "--output", dest="out", type=Path, help="Optional JSON report path")
     args = parser.parse_args(argv)
@@ -511,6 +582,7 @@ def main() -> int:
         max_skirt_flare_deg=args.max_skirt_flare_deg,
     )
     shader_info = inspect_render_and_skin_shaders(scene, meshes)
+    commercial_gaps = inspect_commercial_game_gaps(meshes) if (args.commercial_audit or args.strict_commercial) else None
 
     violations: list[str] = []
     if fake_heads:
@@ -570,6 +642,25 @@ def main() -> int:
     if shader_info["raw_pbr_clay_skin_materials"]:
         violations.append(f"raw_pbr_clay_skin_shader_without_npr_toon({shader_info['raw_pbr_clay_skin_materials']})")
 
+    commercial_warnings: list[str] = []
+    if commercial_gaps is not None:
+        if commercial_gaps["flat_shaded_disco_faceted_meshes"]:
+            commercial_warnings.append(f"flat_shaded_disco_faceted_meshes({commercial_gaps['flat_shaded_disco_faceted_meshes'][:8]})")
+        if commercial_gaps["single_d_map_garments_missing_normal_or_p_data"]:
+            commercial_warnings.append(
+                f"single_d_map_garments_missing_normal_or_p_data({commercial_gaps['single_d_map_garments_missing_normal_or_p_data'][:8]})"
+            )
+        if commercial_gaps["untapered_outline_modifiers_without_vertex_group"]:
+            commercial_warnings.append(
+                f"untapered_outline_modifiers({len(commercial_gaps['untapered_outline_modifiers_without_vertex_group'])})"
+            )
+        if commercial_gaps["untinted_solid_color_outline_materials"]:
+            commercial_warnings.append(
+                f"untinted_solid_color_outline_materials({commercial_gaps['untinted_solid_color_outline_materials']})"
+            )
+        if args.strict_commercial:
+            violations.extend(commercial_warnings)
+
     body_island_counts = {
         o.name: count_disconnected_skin_islands_in_object(o)
         for o in meshes
@@ -587,6 +678,8 @@ def main() -> int:
         "topology_uv_and_poly_budget": uv_poly_info,
         "hair_garment_and_attachment_audit": integrity_info,
         "render_and_skin_audit": shader_info,
+        "commercial_game_benchmark_gaps": commercial_gaps,
+        "commercial_warnings": commercial_warnings,
         "ok": len(violations) == 0,
         "violations": violations,
     }
