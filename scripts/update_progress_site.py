@@ -84,6 +84,7 @@ def render_final_acceptance_md(state: dict[str, Any]) -> str:
         "| :--- | :--- |",
         f"| **体型比例与骨相基线** | `{meta['proportion']}` |",
         f"| **着色与微表面工艺档位** *(独立于头身比)* | `{meta['shader_tier']}` |",
+        f"| **还原精度核验模式** *(默认比例神态 / 可选像素对齐)* | `{meta.get('alignment_mode', 'Standard-Proportion (默认比例与神态还原)')}` |",
         f"| **最终交付载体与运行环境** | `{meta['target_runtime']}` |",
         f"| **核心参考立绘** | `{meta.get('master_ref') or '待登记'}` |",
         f"| **契约冻结时间** | `{meta['created_at']}` |",
@@ -328,6 +329,7 @@ a:hover {{ text-decoration: underline; }}
       <div class="axes">
         <span class="axis-badge"><b>体型比例轴:</b> {escape(meta['proportion'])}</span>
         <span class="axis-badge"><b>着色工艺档位:</b> {escape(meta['shader_tier'])}</span>
+        <span class="axis-badge"><b>还原精度模式:</b> {escape(meta.get('alignment_mode', 'Standard-Proportion'))}</span>
         <span class="axis-badge"><b>交付运行载体:</b> {escape(meta['target_runtime'])}</span>
       </div>
       <div class="stats">
@@ -400,6 +402,11 @@ def main() -> int:
     p_init.add_argument("--title", required=True, help="Project display title")
     p_init.add_argument("--proportion", required=True, help="Body proportion baseline (e.g. '4.4头身轻萝莉')")
     p_init.add_argument("--shader-tier", required=True, help="Orthogonal shading tier ('Tier-Cel' or 'Tier-Micro')")
+    p_init.add_argument(
+        "--alignment-mode",
+        default="Standard-Proportion (默认比例与神态还原)",
+        help="Alignment fidelity mode: default 'Standard-Proportion' or opt-in 'Strict-PixelAlign'",
+    )
     p_init.add_argument("--target-runtime", required=True, help="Target delivery runtime/engine")
     p_init.add_argument("--master-ref", default="", help="Relative path to master reference image")
     p_init.add_argument("--tool", nargs="*", default=[], help="Local tool / MCP / alternative registry entries: CATEGORY=PATH_OR_ALT")
@@ -447,6 +454,7 @@ def main() -> int:
                 "title": args.title,
                 "proportion": args.proportion,
                 "shader_tier": args.shader_tier,
+                "alignment_mode": args.alignment_mode,
                 "target_runtime": args.target_runtime,
                 "master_ref": args.master_ref,
                 "created_at": ts,
@@ -464,10 +472,11 @@ def main() -> int:
                     "timestamp": ts,
                     "gate": "Gate00",
                     "title": "立项访谈完成，冻结《终版模型总验收契约》与工具链清单",
-                    "summary": f"锁定体型比例【{args.proportion}】× 着色工艺档位【{args.shader_tier}】× 交付载体【{args.target_runtime}】，登记 {len(tools_list)} 项工具链路径，共冻结 {len(args.criteria)} 项终版验收条款。",
+                    "summary": f"锁定体型比例【{args.proportion}】× 着色工艺档位【{args.shader_tier}】× 还原精度【{args.alignment_mode}】× 交付载体【{args.target_runtime}】，登记 {len(tools_list)} 项工具链路径，共冻结 {len(args.criteria)} 项终版验收条款。",
                     "metrics": [
                         {"label": "体型比例", "value": args.proportion},
                         {"label": "着色档位", "value": args.shader_tier},
+                        {"label": "还原精度", "value": args.alignment_mode},
                         {"label": "已登记工具", "value": str(len(tools_list))},
                         {"label": "终验条款数", "value": str(len(args.criteria))},
                     ],

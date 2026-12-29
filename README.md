@@ -20,16 +20,18 @@ anime-character-pipeline/
 │   ├── 04_ai_tex_and_npr_shaders.md  # 审美分层制造、双轨烘焙 (Emit/cQI)、Tier-Cel/Micro 着色与场景/水体
 │   ├── 05_hair_and_dynamics.md       # 薄面头发联动、发冠断色排查、Head/Spine 跨骨权重与 SpringBone
 │   └── 06_qa_handoff_and_film.md     # 跨会话接手首检、A/B/C 梯度停顿封版、全帧 BVH、MMD/VMD 与成片解码
-└── scripts/                          # 20 个只读探针、硬门控审计与进度站同步脚本
+└── scripts/                          # 24 个只读探针、像素对齐/射线穿透诊断、硬门控审计与进度站同步脚本
 ```
 
 ## 核心脚本
 
 | 脚本 | 用途 |
 | :--- | :--- |
-| `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`、`PROJECT_LOG.md` 并生成离线 HTML 进度与成果展示站 |
-| `scripts/audit_anatomy_aesthetics.py` | Gate 1/1.5 解剖与防泥偶硬门控：一票否决球管断肢拼接（手掌/手指/小腿/脚掌/脚趾未焊接）、缺失指甲/趾甲结构、以及低采样 Cycles 纯写实 PBR 蜡像感配置 |
-| `scripts/check_face_likeness.py` | Gate 1.5 面部神态核验：生成“原画｜50%红青边缘叠图｜3D渲染”三联展板，并定量拦截正面脏灰 3D 阴影、高饱和浓腮红与死黑浓妆眼线 |
+| `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`（支持默认 `Standard-Proportion` 与可选高阶 `Strict-PixelAlign` 像素对齐档位）、`PROJECT_LOG.md` 并生成离线 HTML 进度展示站 |
+| `scripts/audit_anatomy_aesthetics.py` | Gate 1/1.5 解剖与防泥偶硬门控：一票否决球管断肢拼接、缺失指甲/趾甲结构、以及低采样 Cycles 纯写实 PBR 蜡像感配置 |
+| `scripts/check_face_likeness.py` | Gate 1.5 面部神态核验：生成“原画｜50%红青边缘叠图｜3D渲染”三联展板，定量拦截正面脏灰 3D 阴影、高饱和浓腮红与死黑浓妆眼线 |
+| `scripts/check_pixel_alignment.py` | 可选高阶 `Strict-PixelAlign` 像素对齐核验器：提取 Blender 纯几何可见结构线（外轮廓+遮挡深度跳变+法线折痕），执行独立锚点相似配准、轮廓蒙版 IoU 与多高度扫描线左右边界 `Δpx` 审计 |
+| `scripts/pixel_ray_probe.py` | 屏幕问题像素双面射线穿透探针：对渲染图指定像素 `(x, y)` 发射相机射线，按近→远输出命中的全部对象、三角面、材质槽、UV 坐标与贴图纹素采样值 |
 | `scripts/audit_obj_uv.py` | 零 Blender 依赖 OBJ 几何与原生分辨率 UV 八项硬断言审计 |
 | `scripts/scan_bvh_motion.py` | 全时间轴 BVH 相交扫描、已知连接父面对换面追踪、配饰间隙与网格/UV 哈希锁定 |
 | `scripts/check_render_grades.py` | 渲染 PNG 像素级核验（A/B/C 阶梯亮度差、白色暗部 HSV 饱和度、驱动 `Pixel Parity`） |

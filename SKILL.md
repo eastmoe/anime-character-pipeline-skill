@@ -14,17 +14,17 @@ description: >-
 > [!IMPORTANT]
 > **第零宪法：美术第一（Art-First Supremacy · 严禁“工程数字应试凑数”）**
 > 1. **脚本指标只是底线，原立绘美感才是唯一最高判据**：`UV重叠=0`、`BVH碰撞=0`、`指腹距离=0.75mm` 仅是防止技术事故的必要非充分条件。每次查看渲染图必须与原立绘同部位并排做**美丑与气质自审**——只要出现美漫浓妆凶相、香肠无甲手指、木桩断节脚踝、汤圆脚趾、高频正弦波铁皮褶或树脂泥偶塑料感，哪怕脚本 100% 绿灯也必须判定为**美术不合格**立即重塑！
-> 2. **严禁用 `orb / tube / loft` 数学原语从零手搓人体与断肢积木**：**绝对禁止**脱离成熟二次元人体拓扑基线（如 `VRoid Studio` 或授权标准二游素体），用球体、圆管或简单截面放样拼凑人头、手掌+五指、小腿+脚踝+脚掌+脚趾！四肢皮肤（臂-腕-掌-蹼-指、腿-内外踝-跟腱-足背足弓-趾）必须是连续焊接流形且具备指甲/趾甲细节（由 [audit_anatomy_aesthetics.py](scripts/audit_anatomy_aesthetics.py) 硬断言一票否决）。
+> 2. **严禁用 `orb / tube / loft` 数学原语从零手搓人体与断肢积木**：**绝对禁止**脱离成熟二次元人体拓扑基线（优先 `VRoid Studio`，或本机登记的 **CC0/开源授权标准日系底模库**如 `SiroinoSotai 1.0` / `MITUBASINA Sick v1.1`），用球体、圆管或简单截面放样拼凑人头、手掌+五指、小腿+脚踝+脚掌+脚趾！四肢皮肤（臂-腕-掌-蹼-指、腿-内外踝-跟腱-足背足弓-趾）必须是连续焊接流形且具备指甲/趾甲细节（由 [audit_anatomy_aesthetics.py](scripts/audit_anatomy_aesthetics.py) 硬断言一票否决）。
 
 ## 一、 全局七条铁律（任何阶段不可违背）
 
-1. **开工先对齐并冻结《终版总验收契约》与《本地工具链清单》（严禁阶段验收顶替终版验收）**：拿到立绘新建角色（或启动大改）时，若用户未完整指明终版规格与环境，**必须先向用户提问确认六大核心项（体型比例、独立着色工艺档位、交付载体/引擎、重点材质与动作预期、成片规格、以及本地工具链/MCP/替代工具路径）**，生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、持续追加的 `00_Acceptance/PROJECT_LOG.md` 以及实时可视化网页 `progress_hub/index.html`（用 [update_progress_site.py](scripts/update_progress_site.py) 维护，每完成一关或一轮精修必须同步刷新网页）。阶段门控（Stage Gate）仅代表工序准出，封版必须逐条核销 `FINAL_ACCEPTANCE.md`。
+1. **开工先对齐并冻结《终版总验收契约》（含可选“像素对齐”档位）与《本地工具链清单》**：拿到立绘新建角色（或启动大改）时，若用户未完整指明终版规格与环境，**必须先向用户提问确认核心项（体型比例、独立着色工艺档位、还原精度模式【默认 `Standard-Proportion` 比例神态还原，仅用户显式要求时开启 `Strict-PixelAlign` 指定主视角像素对齐】、交付载体/引擎、重点材质与动作预期、成片规格、以及本地工具链/底模库路径）**，生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、`00_Acceptance/PROJECT_LOG.md` 与实时可视化网页 `progress_hub/index.html`（用 [update_progress_site.py](scripts/update_progress_site.py) 维护）。阶段门控（Stage Gate）仅代表工序准出，封版必须逐条核销 `FINAL_ACCEPTANCE.md`。
 2. **“体型比例”×“着色档位”正交 + 【二游面衣分离铁律】（防美漫/盲盒公仔脸）**：
    - 头身比（4 头身萝莉 vs 8 头身成女）与着色档位（`Tier-Cel` 平涂 vs `Tier-Micro` 商业二游微表面）独立正交；
    - **面衣分离铁律**：即便选了 `Tier-Micro` 二游精细化，**微表面凹凸与 PBR 光影分化也严禁上脸！日系二游的面部与眼白在正面顺光下必须保持 2D 立绘级的平净清透（95%+ 均匀亮肤色，零眼窝灰影、零鼻梁侧柱影、零球形黑腮边、零立体厚唇黑洞）**；严禁脱离成熟日系二游拓扑从零用球体/放样硬捏欧美鼓腮盲盒脸，严禁把日系微垂圆杏眼画成 `#000000` 浓黑上挑欧美猫眼线或外凸玻璃球三白眼！
 3. **证据主次分级**：角色原设立绘决定造型与细节；标准正背姿态图（`01`）约束全身比例；衍生拆图（`03`）仅补遮挡区，**严禁覆盖原设可见的星角数、露背/开口、正背朝向与裙层露边高度**。缺原设侧面时，分开报告“转面自洽”与“造型还原度”。其他角色参考模型仅借建模布线与着色工艺，不移植其比例或配色。
-4. **返修先复现 + 留不动对照**：动手前用一行写清 **`要改的可见差异 / 不能跟着动的对照部位 / 哪一机位或动作能揭错`**。旧稿也能轻易通过的检查不能用来宣布修好；先撤前景遮挡（手、武器、刘海）查裸件，再恢复成片复核。
-5. **归属层修复（禁跨层打假补丁）**：服装遮挡不足修衣片，素体贴图残留黑底（如 VRoid 基础内搭黑块）在素体层洗成连续肤色，**严禁在皮肤着色器上涂衣服颜色充当补丁**（反之亦然）。
+4. **返修先复现 + 固定第 0 轮起点 + 四通道同框剥离**：动手前用一行写清 **`要改的可见差异 / 不能跟着动的对照部位 / 哪一机位或动作能揭错`**；**连续多轮微调必须始终保留“第 0 轮动工前基准（Baseline）”同框对照**（防每轮只比上一版温水煮青蛙越改越偏）。遇到漏白/黑斑/刮痕时，固定相机做**`白模 → 无光纯底色 → 法线数据图 → 单灯旋转`四通道剥离**或跑 [pixel_ray_probe.py](scripts/pixel_ray_probe.py) 穿透定位，先找最早出错的一层再动手。若用户提出**“做一束/改一件停下来看”**，立即切换为**逐件硬停点模式**（说“下一个”仅推进一件，绝不擅自整批改完）。
+5. **归属层修复与换装素体硬锁（禁跨层打假补丁、卸装零残影）**：服装遮挡不足修衣片，穿衣/改衣时**锁死已定素体与手脚顶点/UV 哈希不变**（严禁为塞进紧袖筒削窄手臂或删身体面）；衣裙、吊带、袜口投在皮肤上的阴影必须做成**随衣装独立开关的遮罩/投影层**，严禁烘死在共用皮肤贴图里（卸装后皮肤必须干净复原）。
 6. **主观审美调参走【非破坏性 + A/B/C 三档梯度 + 强制停顿】**：凡涉及发丝柔化、法线混合、黑丝透肉度、色阶冷暖等无唯一数学解的美术调优，**必须锁定几何/UV（SHA-256 位移为 0）、原贴图经 `Mix` 非破坏性接入，输出 A（保守）/ B（标准）/ C（偏强）同机位三列拼图并做渲染像素阶梯自检，出图后立即停止（Hard Stop）等待用户选档**，严禁擅自删除/合并网格或往下推进。
 7. **硬断言准出与异构并行**：所有红线指标（三维面法线外向性、原生分辨率精确 UV 重叠 `== 0`、实测最小岛距 $\ge 2 \times \text{dilation} + 4$、白色暗部 HSV 饱和度 $S \le 0.12$、全帧 BVH 新增相交 `== 0` 及父面对换面追踪）必须写入失败退出断言；单卡重负载推理（`cH3I` / `cQI` / `Starry3D`）分波次串行，Blender 统一走 `CUDA_VISIBLE_DEVICES=-1` 后台 CPU 模式并行。
 
@@ -51,12 +51,12 @@ description: >-
 
 | 当前任务类型 | 必读参考页 | 配套核心探针 / 审计脚本 |
 | :--- | :--- | :--- |
-| **立项六维访谈（含工具链与替代方案登记）、终版契约、HTML进度站、立绘证据分级与拆件** | [01_evidence_and_pose.md](references/01_evidence_and_pose.md) | [update_progress_site.py](scripts/update_progress_site.py) · [image_sets.py](scripts/image_sets.py) · [fit_views.py](scripts/fit_views.py) |
-| **素体洗黑底、反美漫面部八项约束、手足指甲/脚踝骨点硬标准、Gate 1.5 三大灵魂特写停顿** | [02_head_body_hands.md](references/02_head_body_hands.md) | [audit_anatomy_aesthetics.py](scripts/audit_anatomy_aesthetics.py) · [check_face_likeness.py](scripts/check_face_likeness.py) · [outline_probe.py](scripts/outline_probe.py) · [eye_section.py](scripts/eye_section.py) · [hand_views.py](scripts/hand_views.py) |
-| **部件三路分流、四边面边流算术、防镜像重叠 UV 与轻量静态套壳预检** | [03_geometry_and_uv.md](references/03_geometry_and_uv.md) | [audit_obj_uv.py](scripts/audit_obj_uv.py) · [flow_probe.py](scripts/flow_probe.py) · [uv_probe.py](scripts/uv_probe.py) · [garment_section.py](scripts/garment_section.py) |
-| **审美分层制造（安静大面/频率预算）、cQI 与原生 Emit 双轨烘焙、NPR 法线代理、商业多通道与场景/水体** | [04_ai_tex_and_npr_shaders.md](references/04_ai_tex_and_npr_shaders.md) | [check_render_grades.py](scripts/check_render_grades.py) · [scene_probe.py](scripts/scene_probe.py) |
-| **薄面头发造型（联动 `/tref`）、软边与穿出遮罩、发冠断色排查、Head/Spine 混合权重与 SpringBone** | [05_hair_and_dynamics.md](references/05_hair_and_dynamics.md) + 同级 [../tressform/SKILL.md](../tressform/SKILL.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · `../tressform/scripts/inspect_hair.py` |
-| **跨会话接手体检、A/B/C 封版驱动、全帧父面对动态验收、MMD VMD 适配与多场景成片** | [06_qa_handoff_and_film.md](references/06_qa_handoff_and_film.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · [rig_profile.py](scripts/rig_profile.py) · [inspect_vmd.py](scripts/inspect_vmd.py) · [check_clip.py](scripts/check_clip.py) |
+| **立项访谈（含工具链/底模库与可选像素对齐档位）、终版契约、HTML进度站与拆件** | [01_evidence_and_pose.md](references/01_evidence_and_pose.md) | [update_progress_site.py](scripts/update_progress_site.py) · [check_pixel_alignment.py](scripts/check_pixel_alignment.py) · [image_sets.py](scripts/image_sets.py) · [fit_views.py](scripts/fit_views.py) |
+| **素体/CC0日系底模兜底、眼裂五项精量与反美漫约束、手足指甲/脚踝硬标准、Gate 1.5 特写停顿** | [02_head_body_hands.md](references/02_head_body_hands.md) | [audit_anatomy_aesthetics.py](scripts/audit_anatomy_aesthetics.py) · [check_face_likeness.py](scripts/check_face_likeness.py) · [check_pixel_alignment.py](scripts/check_pixel_alignment.py) · [outline_probe.py](scripts/outline_probe.py) · [eye_section.py](scripts/eye_section.py) · [hand_views.py](scripts/hand_views.py) |
+| **部件三路分流、AI初模无损去污修毛刺、换装素体保护、防镜像重叠 UV 与静态套壳** | [03_geometry_and_uv.md](references/03_geometry_and_uv.md) | [audit_obj_uv.py](scripts/audit_obj_uv.py) · [flow_probe.py](scripts/flow_probe.py) · [uv_probe.py](scripts/uv_probe.py) · [garment_section.py](scripts/garment_section.py) |
+| **审美分层制造、四通道剥离与像素射线探针、双轨烘焙、Hybrid NPR-PBR 多通道与场景/水体** | [04_ai_tex_and_npr_shaders.md](references/04_ai_tex_and_npr_shaders.md) | [pixel_ray_probe.py](scripts/pixel_ray_probe.py) · [check_render_grades.py](scripts/check_render_grades.py) · [scene_probe.py](scripts/scene_probe.py) |
+| **薄面头发造型（联动 `/tref`）、逐束停点与同色线稿反查、发冠断色排查、Head/Spine 权重** | [05_hair_and_dynamics.md](references/05_hair_and_dynamics.md) + 同级 [../tressform/SKILL.md](../tressform/SKILL.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · `../tressform/scripts/inspect_hair.py` |
+| **跨会话接手体检、固定第0轮起点、A/B/C 封版驱动、全帧父面对动态验收与 MMD/短片** | [06_qa_handoff_and_film.md](references/06_qa_handoff_and_film.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · [pixel_ray_probe.py](scripts/pixel_ray_probe.py) · [rig_profile.py](scripts/rig_profile.py) · [inspect_vmd.py](scripts/inspect_vmd.py) · [check_clip.py](scripts/check_clip.py) |
 
 ---
 
