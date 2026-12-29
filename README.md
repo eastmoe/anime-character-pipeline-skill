@@ -27,8 +27,8 @@ anime-character-pipeline/
 
 | 脚本 | 用途 |
 | :--- | :--- |
-| `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`（开放式不限题量零超时访谈、默认 `Standard-Proportion` / 可选 `Strict-PixelAlign` 像素对齐档位）、`PROJECT_LOG.md` 并生成离线 HTML 进度展示站 |
-| `scripts/audit_anatomy_aesthetics.py` | Gate 1/1.5 解剖、拓扑与防泥偶硬门控：一票否决**经纬柱高斯高度场假脸**、球管断肢拼接、缺失指甲/趾甲、无 UV/顶点色冒充贴图、超百万面死网格（默认首版高模上限 `1,000,000` 求值三角面）及低采样 Cycles 纯写实 PBR 蜡像配置 |
+| `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`（开放式不限题量零超时访谈、`lock-parts` 必有部件防删清单锁、可选 `Strict-PixelAlign` 档位）、`PROJECT_LOG.md` 与离线 HTML 进度站 |
+| `scripts/audit_anatomy_aesthetics.py` | 全阶段解剖/拓扑/发型/装配硬门控：一票否决**经纬柱高斯假脸**、球管断肢、无指甲、**半脑勺水平平切悬崖后发**、**无平滑法线/细分的折纸多边形发片**、**`Add Shader` 死白过曝发**、**`>43°` 旋转体飞碟伞裙**、**`>45mm` 半空离群悬浮子件**、**删件作弊**、无 UV/顶点色伪贴图及裸 PBR 泥偶皮肤 |
 | `scripts/check_face_likeness.py` | Gate 1.5 面部神态核验：生成“原画｜50%红青边缘叠图｜3D渲染”三联展板，定量拦截正面脏灰 3D 阴影、高饱和浓腮红与死黑浓妆眼线 |
 | `scripts/check_pixel_alignment.py` | 可选高阶 `Strict-PixelAlign` 像素对齐核验器：提取 Blender 纯几何可见结构线（外轮廓+遮挡深度跳变+法线折痕），执行独立锚点相似配准、轮廓蒙版 IoU 与多高度扫描线左右边界 `Δpx` 审计 |
 | `scripts/pixel_ray_probe.py` | 屏幕问题像素双面射线穿透探针：对渲染图指定像素 `(x, y)` 发射相机射线，按近→远输出命中的全部对象、三角面、材质槽、UV 坐标与贴图纹素采样值 |

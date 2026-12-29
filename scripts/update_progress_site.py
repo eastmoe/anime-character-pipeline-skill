@@ -20,15 +20,15 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_GATES: list[dict[str, str]] = [
-    {"id": "Gate00", "name": "Gate 00 · 立项契约", "desc": "六维访谈、比例×着色双轴、工具链登记、终版验收冻结"},
-    {"id": "Gate0", "name": "Gate 0 · 设定与拆件", "desc": "正背姿态对齐、拆图结构拓扑核对表"},
-    {"id": "Gate1", "name": "Gate 1 · 素体与连续手足解剖", "desc": "成熟素体洗黑底、裸头五向、连续掌指+指甲与连续踝足+趾甲"},
-    {"id": "Gate1.5", "name": "Gate 1.5 · 脸/手/踝特写停顿", "desc": "原画红青叠图+含甲自然握杖+连续踝骨小铃铛特写，用户拍板"},
-    {"id": "Gate2", "name": "Gate 2 · 几何分流与UV", "desc": "三路建模、零重叠UV八项硬断言、轻量静态套壳"},
-    {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "原生Emit / cQI正交烘焙、接缝校色与分区暗图"},
-    {"id": "Gate4", "name": "Gate 4 · 薄发与物理装配", "desc": "Tressform薄发、发冠断色排查、分区蒙皮与SpringBone"},
-    {"id": "Gate5", "name": "Gate 5 · 材质精修与封版", "desc": "Tier-Cel/Tier-Micro分层着色、A/B/C梯度选档与驱动封装"},
-    {"id": "Gate6", "name": "Gate 6 · 全帧终验与成片", "desc": "全帧BVH与父面对扫描、终版契约逐条核销、短片解码"},
+    {"id": "Gate00", "name": "Gate 00 · 深度访谈与契约【Hard Stop】", "desc": "不限题量零超时访谈、比例×着色×精度轴、工具链与终版契约冻结"},
+    {"id": "Gate0", "name": "Gate 0 · 拆件与防删清单锁", "desc": "正背姿态对齐、结构拓扑核对表、lock-parts 冻结必有部件清单"},
+    {"id": "Gate1", "name": "Gate 1 · 素体与连续手足解剖", "desc": "成熟素体洗黑底、五官关节闭合环线、连续掌指+指甲与踝足+趾甲"},
+    {"id": "Gate1.5", "name": "Gate 1.5 · 脸/线框/手/踝停顿【Hard Stop】", "desc": "红青叠图+白模真线框+含甲旋腕握杖+连续踝骨特写，用户拍板"},
+    {"id": "Gate2", "name": "Gate 2 · 衣装白模与棋盘格【Hard Stop】", "desc": "百万面修改器解耦、禁飞碟裙、UV八项断言+白模线框/棋盘格确认"},
+    {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "GPU离线即停工、原生Emit/cQI正交烘焙、接缝校色与分区暗图"},
+    {"id": "Gate4", "name": "Gate 4 · 薄发五向合入【Hard Stop】", "desc": "自包含六铁律防平切/防折纸/防过曝埋头饰、平滑法线、五向确认"},
+    {"id": "Gate5", "name": "Gate 5 · 材质A/B/C选档【Hard Stop】", "desc": "Hybrid NPR-PBR能量守恒着色、A/B/C梯度选档与Pixel Parity封版"},
+    {"id": "Gate6", "name": "Gate 6 · 全帧终验与真实握姿成片", "desc": "全帧BVH+转眼防穿模、零删件零悬浮终审、真实持握六视图与核销"},
 ]
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov"}
@@ -86,6 +86,7 @@ def render_final_acceptance_md(state: dict[str, Any]) -> str:
         f"| **着色与微表面工艺档位** *(独立于头身比)* | `{meta['shader_tier']}` |",
         f"| **还原精度核验模式** *(默认比例神态 / 可选像素对齐)* | `{meta.get('alignment_mode', 'Standard-Proportion (默认比例与神态还原)')}` |",
         f"| **最终交付载体与运行环境** | `{meta['target_runtime']}` |",
+        f"| **必有部件防删清单锁 (`part_inventory.json`)** | `{', '.join(state.get('required_parts') or []) or '待 Gate 0 冻结 (lock-parts)'}` |",
         f"| **核心参考立绘** | `{meta.get('master_ref') or '待登记'}` |",
         f"| **契约冻结时间** | `{meta['created_at']}` |",
         f"| **最近同步时间** | `{meta['updated_at']}` |",
@@ -417,6 +418,10 @@ def main() -> int:
     p_tools.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
     p_tools.add_argument("--tool", nargs="+", required=True, help="CATEGORY=PATH_OR_ALT entries to add or update")
 
+    p_parts = sub.add_parser("lock-parts", help="Freeze canonical part tokens into 00_Acceptance/part_inventory.json to prevent silent part deletion")
+    p_parts.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
+    p_parts.add_argument("--parts", nargs="+", required=True, help="Required mesh part tokens/prefixes (e.g. C01 C02 C03 C06 A01 A05 A07)")
+
     p_log = sub.add_parser("log", help="Append stage milestone/iteration log and refresh HTML site")
     p_log.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
     p_log.add_argument("--gate", required=True, help="Gate ID (e.g. Gate00, Gate0..Gate6)")
@@ -502,6 +507,18 @@ def main() -> int:
         state["tools"] = [existing[k] for k in order]
         sync_outputs(project_dir, state)
         print(f"[OK] Updated {len(incoming)} toolchain entries (total={len(state['tools'])}) and refreshed progress_hub/index.html")
+        return 0
+
+    if args.cmd == "lock-parts":
+        tokens = sorted({p.strip() for p in args.parts if p.strip()})
+        state["required_parts"] = tokens
+        inv_path = project_dir / "00_Acceptance" / "part_inventory.json"
+        atomic_write(
+            inv_path,
+            json.dumps({"locked_at": now_iso(), "required_parts": tokens}, indent=2, ensure_ascii=False),
+        )
+        sync_outputs(project_dir, state)
+        print(f"[OK] Locked {len(tokens)} canonical parts in {inv_path}")
         return 0
 
     if args.cmd == "log":

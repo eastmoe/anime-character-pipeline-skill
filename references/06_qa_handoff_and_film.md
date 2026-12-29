@@ -84,8 +84,10 @@
 
 ---
 
-## 五、 终版总验收核销与 HTML 进度站封版（禁止拿阶段门控冒充终验）
+## 五、 终版总验收核销、真实持握姿态铁律与 HTML 进度站封版（禁止拿阶段门控或 T-Pose 悬浮武器冒充终验！）
 
 在宣布整个角色或返修项目最终完成前，必须执行终验闭环：
-1. **逐条核销 `00_Acceptance/FINAL_ACCEPTANCE.md`**：每一条在 Gate 00 冻结的终版目标（如特定头身比下的 `Tier-Micro` 材质反射分化、正午顶光面部表现、白发 HSV 饱和度、特定握持间隙、目标导出格式兼容性）都必须附上对应的终版实测图像或 JSON 报告路径，运行 `update_progress_site.py check-item` 更新状态为 `pass`（若有未覆盖项必须如实标为 `unverified` 并向用户说明）。
-2. **刷新终版 `progress_hub/index.html`**：运行 `update_progress_site.py log` 写入封版 SHA-256 指纹、终版六宫格/转台图与演示视频链接，确保用户打开 `progress_hub/index.html` 即可在一个页面内完整审阅从立项契约、各阶段对比展板到最终成片的全部证据链。
+1. **终版工程再次通过 `audit_anatomy_aesthetics.py --strict` 全局终审（防后期修导出脚本把绑定炸飞或删件！）**：
+   - 封版前必须对**最终交付给用户的那一份主 `.blend` 文件**重跑 `audit_anatomy_aesthetics.py --strict`，100% 确认：① **必有部件清单（`part_inventory.json`）零删减**（严禁为消穿模偷偷删掉后腰飘带或蝴蝶结）；② **子件零离群半空悬浮**（严禁重绑 T-Pose 时把杖头飘带飞出 30cm 悬在脸前）；③ **终版主展示母版与六视图/特写必须处于真实旋腕屈指握杖英雄姿态**（跨引擎 VRM/FBX 导出可在独立 `Export_TPose` 副本中置 Rest 姿，**绝对禁止拿平摊张手、魔杖自己悬浮在半空中的 T/A-Pose 图充当终版六视图或《右手持杖特写》交付给用户**！）。
+2. **亲自逐张目检最终交付大图全视角（不只看正面！）**：出完终版六视图与特写拼图后，必须亲自读取图像核查**左侧（+X）、右侧（-X）、后斜 45° 与背面**是否出现正面被裁掉的悬浮残片、额冠被白发吞没、后发平切悬崖或袖环浮空。
+3. **逐条核销 `00_Acceptance/FINAL_ACCEPTANCE.md` 并刷新终版 `progress_hub/index.html`**：每一条在 Gate 00 冻结的终版目标都必须附上对应的终版实测图像或 JSON 报告路径，运行 `update_progress_site.py check-item` 与 `log` 归档完整证据链。

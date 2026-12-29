@@ -25,12 +25,16 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import math
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
 import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 LIMB_FRAGMENT_PATTERNS = [
     r"^(palm|thenar|wrist)([._][lr])?$",
@@ -167,6 +171,169 @@ def audit_uv_vertex_color_and_poly_budget(
         "live_subsurf_objects_count": len(live_subsurf_objs),
         "missing_uv_major_meshes": sorted(missing_uv_major),
         "vertex_color_albedo_cheat_materials": sorted(vcol_cheat_mats),
+    }
+
+
+def discover_part_inventory(blend_path: str) -> list[str]:
+    if not blend_path:
+        return []
+    cur = Path(blend_path).resolve().parent
+    for _ in range(4):
+        cand = cur / "00_Acceptance" / "part_inventory.json"
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8-sig"))
+                return [str(x).strip() for x in (data.get("required_parts") or []) if str(x).strip()]
+            except Exception:
+                return []
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return []
+
+
+def audit_hair_garment_and_attachment_integrity(
+    scene: bpy.types.Scene,
+    meshes: list[bpy.types.Object],
+    required_parts: list[str],
+    max_float_gap_m: float = 0.045,
+    max_skirt_flare_deg: float = 43.0,
+) -> dict[str, Any]:
+    """Catch mid-skull cliff hair, raw unsmoothed origami hair strips, AddShader white-blob hair,
+    >43-deg flying-saucer skirts, detached mid-air subparts (>45mm), and deleted canonical parts.
+    """
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    char_meshes = [o for o in meshes if not is_env_mesh(o) and "outline" not in o.name.lower()]
+
+    # 1. Hair structural & shader checks
+    hair_all = [
+        o
+        for o in char_meshes
+        if any(k in o.name.lower() for k in ("hair", "bang", "lock", "wave", "sideburn", "wisp", "cascade", "ahoge"))
+        or any("hair" in c.name.lower() for c in o.users_collection)
+    ]
+    outer_strands = [
+        o
+        for o in hair_all
+        if not any(skip in o.name.lower() for skip in ("ahoge", "scalp", "cap", "underlayer", "lining", "shadow"))
+    ]
+
+    z_bounds: dict[str, tuple[float, float]] = {}
+    for o in outer_strands:
+        ev = o.evaluated_get(depsgraph)
+        me = ev.to_mesh()
+        if me is not None and len(me.vertices) > 0:
+            zs = [(ev.matrix_world @ v.co).z for v in me.vertices]
+            z_bounds[o.name] = (min(zs), max(zs))
+        if me is not None:
+            ev.to_mesh_clear()
+
+    z_crown = max((zb[1] for zb in z_bounds.values()), default=0.0)
+    cliff_back_locks: list[str] = []
+    unsmoothed_strands: list[str] = []
+    add_shader_hair_mats: set[str] = set()
+
+    for o in outer_strands:
+        low = o.name.lower()
+        if o.name in z_bounds:
+            zmin, zmax = z_bounds[o.name]
+            # Primary back/wave/shoulder locks reaching down >35cm from crown must originate near crown (<=32mm drop)
+            if (
+                any(k in low for k in ("back", "wave", "cascade", "shoulder"))
+                and (z_crown - zmin) > 0.35
+                and (z_crown - zmax) > 0.032
+            ):
+                cliff_back_locks.append(f"{o.name}(drop={round((z_crown - zmax) * 1000.0, 1)}mm)")
+
+        has_smooth_mod = any(
+            m.type in {"DATA_TRANSFER", "NORMAL_EDIT", "SUBSURF", "WEIGHTED_NORMAL"} and m.show_render
+            for m in o.modifiers
+        )
+        if not has_smooth_mod:
+            unsmoothed_strands.append(o.name)
+
+        for slot in o.material_slots:
+            mat = slot.material
+            if mat and mat.node_tree and not any(s in mat.name.lower() for s in ("ink", "outline", "line")):
+                active_types = {n.type for n in mat.node_tree.nodes if not n.mute}
+                if "ADD_SHADER" in active_types and "EMISSION" in active_types:
+                    add_shader_hair_mats.add(mat.name)
+
+    # 2. Outer skirt flying-saucer flare check
+    saucer_skirts: list[str] = []
+    for o in char_meshes:
+        low = o.name.lower()
+        if any(k in low for k in ("c02", "outerskirt", "outer_skirt", "mainskirt", "main_skirt")):
+            ev = o.evaluated_get(depsgraph)
+            me = ev.to_mesh()
+            if me is not None and len(me.vertices) >= 16:
+                pts = np.asarray([(ev.matrix_world @ v.co)[:] for v in me.vertices], dtype=np.float64)
+                zmin_s, zmax_s = float(pts[:, 2].min()), float(pts[:, 2].max())
+                h_s = zmax_s - zmin_s
+                if h_s > 0.08:
+                    top_pts = pts[pts[:, 2] >= zmax_s - 0.02]
+                    bot_pts = pts[pts[:, 2] <= zmin_s + 0.03]
+                    if len(top_pts) >= 4 and len(bot_pts) >= 4:
+                        r_top = float(np.median(np.hypot(top_pts[:, 0], top_pts[:, 1])))
+                        r_bot = float(np.percentile(np.hypot(bot_pts[:, 0], bot_pts[:, 1]), 90))
+                        flare_deg = math.degrees(math.atan2(max(0.0, r_bot - r_top), h_s))
+                        if flare_deg > max_skirt_flare_deg:
+                            saucer_skirts.append(f"{o.name}(flare={round(flare_deg, 1)}deg,H={round(h_s, 3)}m)")
+            if me is not None:
+                ev.to_mesh_clear()
+
+    # 3. Detached floating mid-air mesh check (nearest surface distance to rest of character/props > 45mm)
+    bvhs: dict[str, BVHTree] = {}
+    samples: dict[str, list[Vector]] = {}
+    for o in char_meshes:
+        if any(fx in o.name.lower() for fx in ("particle", "fx_", "halo", "vfx")):
+            continue
+        ev = o.evaluated_get(depsgraph)
+        me = ev.to_mesh()
+        if me is not None and len(me.polygons) > 0:
+            vs = [ev.matrix_world @ v.co for v in me.vertices]
+            fs = [list(p.vertices) for p in me.polygons]
+            bvhs[o.name] = BVHTree.FromPolygons(vs, fs)
+            step = max(1, len(vs) // 72)
+            samples[o.name] = vs[::step]
+        if me is not None:
+            ev.to_mesh_clear()
+
+    floating_meshes: list[str] = []
+    if len(bvhs) >= 2:
+        for name, pts in samples.items():
+            best_d = 999.0
+            for other_name, tree in bvhs.items():
+                if other_name == name:
+                    continue
+                for pt in pts:
+                    _, _, _, dist = tree.find_nearest(pt)
+                    if dist is not None and dist < best_d:
+                        best_d = dist
+                        if best_d <= max_float_gap_m:
+                            break
+                if best_d <= max_float_gap_m:
+                    break
+            if best_d > max_float_gap_m:
+                floating_meshes.append(f"{name}(gap={round(best_d * 1000.0, 1)}mm)")
+
+    # 4. Canonical part inventory anti-deletion check
+    visible_names_low = [o.name.lower() for o in char_meshes]
+    missing_parts = [
+        tok for tok in required_parts if not any(tok.lower() in vname for vname in visible_names_low)
+    ]
+
+    return {
+        "z_crown_m": round(z_crown, 4),
+        "outer_hair_strand_count": len(outer_strands),
+        "mid_skull_cliff_hair_locks": sorted(cliff_back_locks),
+        "unsmoothed_raw_hair_strands": sorted(unsmoothed_strands),
+        "overexposed_add_shader_hair_materials": sorted(add_shader_hair_mats),
+        "overflared_saucer_skirts": sorted(saucer_skirts),
+        "detached_floating_meshes": sorted(floating_meshes),
+        "checked_required_parts": required_parts,
+        "deleted_or_missing_canonical_parts": sorted(missing_parts),
     }
 
 
@@ -314,6 +481,14 @@ def main() -> int:
         default=1_000_000,
         help="Maximum evaluated character triangles for first-edition high-poly budget (default: 1,000,000)",
     )
+    parser.add_argument(
+        "--require-parts",
+        nargs="*",
+        default=[],
+        help="Canonical part tokens/prefixes that must exist in visible meshes (merged with 00_Acceptance/part_inventory.json)",
+    )
+    parser.add_argument("--max-float-gap-mm", type=float, default=45.0, help="Max allowed gap (mm) before a mesh is flagged as floating in mid-air")
+    parser.add_argument("--max-skirt-flare-deg", type=float, default=43.0, help="Max allowed outer skirt flare half-angle in degrees")
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 if any anatomy or clay-look violation is found")
     parser.add_argument("--out", "--output", dest="out", type=Path, help="Optional JSON report path")
     args = parser.parse_args(argv)
@@ -321,10 +496,20 @@ def main() -> int:
     scene = bpy.context.scene
     meshes = [o for o in scene.objects if is_visible_mesh(o)]
 
+    auto_parts = discover_part_inventory(bpy.data.filepath)
+    req_parts = sorted({*(p.strip() for p in args.require_parts if p.strip()), *auto_parts})
+
     fake_heads = detect_latlong_gaussian_fake_head(meshes)
     disjoint_limbs = detect_disjoint_limb_objects(meshes)
     nail_info = detect_nail_evidence(meshes)
     uv_poly_info = audit_uv_vertex_color_and_poly_budget(scene, meshes)
+    integrity_info = audit_hair_garment_and_attachment_integrity(
+        scene,
+        meshes,
+        required_parts=req_parts,
+        max_float_gap_m=args.max_float_gap_mm / 1000.0,
+        max_skirt_flare_deg=args.max_skirt_flare_deg,
+    )
     shader_info = inspect_render_and_skin_shaders(scene, meshes)
 
     violations: list[str] = []
@@ -353,6 +538,32 @@ def main() -> int:
             f"evaluated_triangle_budget_exceeded({uv_poly_info['evaluated_render_triangles']}>{args.max_tris})"
         )
 
+    if integrity_info["mid_skull_cliff_hair_locks"]:
+        violations.append(
+            f"mid_skull_horizontal_cliff_hair({len(integrity_info['mid_skull_cliff_hair_locks'])}:{integrity_info['mid_skull_cliff_hair_locks'][:6]})"
+        )
+
+    n_strands = integrity_info["outer_hair_strand_count"]
+    n_unsmoothed = len(integrity_info["unsmoothed_raw_hair_strands"])
+    if n_strands >= 3 and n_unsmoothed > (n_strands // 2):
+        violations.append(
+            f"unsmoothed_raw_polygon_hair_without_normal_proxy_or_subsurf({n_unsmoothed}/{n_strands}:{integrity_info['unsmoothed_raw_hair_strands'][:6]})"
+        )
+
+    if integrity_info["overexposed_add_shader_hair_materials"]:
+        violations.append(
+            f"overexposed_add_shader_hair_white_blob({integrity_info['overexposed_add_shader_hair_materials']})"
+        )
+
+    if integrity_info["overflared_saucer_skirts"]:
+        violations.append(f"overflared_flying_saucer_skirt({integrity_info['overflared_saucer_skirts']})")
+
+    if integrity_info["detached_floating_meshes"]:
+        violations.append(f"detached_floating_mesh_in_midair({integrity_info['detached_floating_meshes']})")
+
+    if integrity_info["deleted_or_missing_canonical_parts"]:
+        violations.append(f"deleted_canonical_parts({integrity_info['deleted_or_missing_canonical_parts']})")
+
     if shader_info["engine"] == "CYCLES" and (shader_info["cycles_samples"] or 0) < args.min_cycles_samples:
         violations.append(f"low_sample_cycles_clay_blur(samples={shader_info['cycles_samples']}<{args.min_cycles_samples})")
 
@@ -374,6 +585,7 @@ def main() -> int:
         "body_mesh_island_counts": body_island_counts,
         "nail_evidence": nail_info,
         "topology_uv_and_poly_budget": uv_poly_info,
+        "hair_garment_and_attachment_audit": integrity_info,
         "render_and_skin_audit": shader_info,
         "ok": len(violations) == 0,
         "violations": violations,

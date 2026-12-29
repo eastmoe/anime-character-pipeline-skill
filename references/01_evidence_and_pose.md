@@ -35,8 +35,8 @@
    - 终版标准验收视图（如正面全身、背面全身、45° 头部/半身、手部握持特写、腿踝材质特写、顶光/侧逆光旋转测试、全表情口型表）及是否交付多场景演示视频。
 6. **维度 F · 本地工具链路径、MCP 状态与反退化铁律（必须实锤落盘，严禁诱导弃用成熟工具！）**：
    - **Blender 与插件**：`blender.exe` 绝对路径与版本、`blender-mcp` 是否可用、`VRM_Addon_for_Blender` / `mmd_tools` 插件目录；
-   - **素体与头发专精工具（第一优先推荐！）**：主动扫描本机 Steam/Program Files 下的 `VRoid Studio`（及 `vroid-studio-mcp`），以及当前工作区、相邻项目与 `~/.agents/skills/` 下的 `tressform` 技能！**只要本机存在 `VRoid Studio` / `tressform` / `cQI` / `Ito3D`，在向用户提问时必须将“使用 VRoid 标准日系解剖素体 + tressform 薄发 + cQI/Blender 双轨贴图”列为默认推荐第一项，绝对禁止在选项中诱导用户选“仅用 Blender 原生代码/程序化网格替代 VRoid 与全部工具”！**（即便用户选了“优先本地 Blender，按需调用其他本地工具”，素体与头手足也**必须**调用本机 VRoid 或导入成熟二次元基础素体网格，严禁偷懒退化为纯 Python `orb/tube/loft` 手搓气球橡皮人！）；
-   - **2D 生图、粗模与烘焙小工具**：`cH3I`、`cQI`（及 Fun ControlNet）、`Starry3D`、`Ito3D-Workflow`（`retopo / unwrap / guide / bake`）所在目录或明确替代工具；
+   - **素体与头发专精工具（多路径扫描 + 第一优先推荐！）**：主动扫描本机 Steam/Program Files 下的 `VRoid Studio`（及 `vroid-studio-mcp`），以及 `.agents/skills/tressform`、`skills/tressform`、相邻项目与 `~/.agents/skills/tressform`（即使当前项目未放 `tressform`，也必须 100% 遵守 [05_hair_and_dynamics.md](05_hair_and_dynamics.md) 自包含的六大三维薄面头发铁律）！**只要本机存在 `VRoid Studio` / `cQI` / `Ito3D` / `Starry3D`，必须将其列为默认首选项，严禁诱导用户退化为纯代码替代**；
+   - **2D 生图、粗模与烘焙小工具及【硬件离线熔断死命令】**：登记 `cH3I`、`cQI`（及 Fun ControlNet）、`Starry3D`、`Ito3D-Workflow` 目录。**硬件离线即刻熔断铁律：在开工或任意阶段若检出本机 GPU 处于 `Code 43` / 驱动掉线 / CUDA 不可用导致已登记的 `cQI / cH3I / Starry3D` 无法运行，必须立即停止（Fail-Stop）并向用户报障等待恢复硬件，绝对禁止自作主张静默降级为“纯 Python 数学旋转体公式硬搓全身裙装 + `PIL` 画简笔画圆点充当贴图”！一旦用户恢复 GPU，后续阶段必须 100% 走正式视觉控制与烘焙管线！**
    - **脚本与媒体环境**：项目 Python 虚拟环境路径（含 `numpy/scipy/shapely/Pillow`）、`ffmpeg/ffprobe` 目录及本机 GPU 显存规格。
 7. **模块 G · 角色专属视觉盲区、神态取向与交互节奏深挖（按当前立绘逐条定制提问！）**：
    - **单正面立绘遮挡/背面推定确认**：后背是露背系带还是闭合拉链？后发长短与分束层次？裙底是否有灯笼裤/系带内衬？未露出的鞋履/赤足/脚链款式（或询问用户是否有补充设定图/参考图）？
@@ -127,6 +127,9 @@
    - **朝向约定**：手腕袖口蝴蝶结朝手背（A-Pose `-Z`）还是手心？月牙开口朝左还是朝右？
    - **多层叠放高差**：外裙（`C02`）与白色衬裙（`C03`）共腰线叠放时，前、侧、后三个方向外裙下摆是否均高于衬裙底边、能否稳定露出白色荷叶边？（严禁外裙后摆偏低、衬裙后摆抬高导致背面吞没白边）。
    - **连接与分件边界**：肩带四端、侧系带结心是否与主体有可靠重叠或明确分件挂点？
+3. **冻结《必有部件防删清单锁（Part Inventory Lock）》**：
+   - 完成上述核对表后，必须立即调用 `update_progress_site.py lock-parts --parts C01 C02 C03 C06 A01 A02 A05 A07 ...` 将所有核定必有部件前缀/标识冻结写入 `00_Acceptance/part_inventory.json`。
+   - **反删件作弊死命令**：在 Gate 4 / Gate 6 遇到飘带、手腕蝴蝶结或长纱带动态穿模时，**只允许修骨骼权重、碰撞体与静止净空，绝对禁止调用 `bpy.data.objects.remove()` 或隐藏渲染把部件偷偷删掉来骗取 `scan_bvh_motion.py` 的 `0 穿模` 绿灯**！（`audit_anatomy_aesthetics.py` 会自动读取 `part_inventory.json`，少一件直接判 FAIL）。
 
 ---
 
