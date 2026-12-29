@@ -1,0 +1,67 @@
+---
+name: anime-character-pipeline
+description: >-
+  二次元/动画风格三维角色、服装、配饰、场景与短片的端到端制作、精修与证据化验收技能。
+  融合本地 AI 生成与正交烘焙管线（cH3I / cQI ControlNet / VRoid / Starry3D / Ito3D）及商业级 Blender 造型、
+  多通道/NPR 着色、薄面头发（联动 tressform）、骨架物理、MMD/VMD 动作适配与只读探针诊断体系。
+  适用于从立绘新建角色、局部几何与穿模返修、二次元材质/黑丝/白发精修、跨会话接手体检或渲染演示短片。
+---
+
+# 二次元角色全链路制作与精修 · Anime Character Pipeline
+
+根据用户任务范围选择最小必要入口，按需读取对应 `references/` 页面与 `scripts/` 工具。只审阅时不改原件；返修或精修一律从实际父版另存新版本工程，保留历史基线。
+
+## 一、 全局七条铁律（任何阶段不可违背）
+
+1. **开工先对齐并冻结《终版总验收契约》（严禁阶段验收顶替终版验收）**：拿到立绘新建角色（或启动大改）时，若用户未完整指明终版规格，**必须先向用户提问确认核心目标（体型比例、独立着色工艺档位、交付载体/引擎、重点材质与动作预期、成片规格）**，生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、持续追加的 `00_Acceptance/PROJECT_LOG.md` 以及实时可视化网页 `progress_hub/index.html`（用 [update_progress_site.py](scripts/update_progress_site.py) 维护，每完成一关或一轮精修必须同步刷新网页）。阶段门控（Stage Gate）仅代表工序准出，封版必须逐条核销 `FINAL_ACCEPTANCE.md`。
+2. **“体型比例”与“着色/微表面工艺”双轴正交（严禁按头身比瞎猜材质档位）**：角色的**头身比/体型**（如 4 头身轻萝莉 vs 7.5 头身成女）与**视觉材质工艺档位**（`Tier-Cel` 清透平涂赛璐璐 vs `Tier-Micro` 商业二游混合微表面，如纳西妲/可莉/艾尔黛拉式的“4 头身 + 高精微表面多通道材质”）**完全独立正交**，必须在立项时显式分开指定，禁止因角色是短身/Q 版就擅自简化几何层次或洗平微表面质感。
+3. **证据主次分级**：角色原设立绘决定造型与细节；标准正背姿态图（`01`）约束全身比例；衍生拆图（`03`）仅补遮挡区，**严禁覆盖原设可见的星角数、露背/开口、正背朝向与裙层露边高度**。缺原设侧面时，分开报告“转面自洽”与“造型还原度”。其他角色参考模型仅借建模布线与着色工艺，不移植其比例或配色。
+4. **返修先复现 + 留不动对照**：动手前用一行写清 **`要改的可见差异 / 不能跟着动的对照部位 / 哪一机位或动作能揭错`**。旧稿也能轻易通过的检查不能用来宣布修好；先撤前景遮挡（手、武器、刘海）查裸件，再恢复成片复核。
+5. **归属层修复（禁跨层打假补丁）**：服装遮挡不足修衣片，素体贴图残留黑底（如 VRoid 基础内搭黑块）在素体层洗成连续肤色，**严禁在皮肤着色器上涂衣服颜色充当补丁**（反之亦然）。
+6. **主观审美调参走【非破坏性 + A/B/C 三档梯度 + 强制停顿】**：凡涉及发丝柔化、法线混合、黑丝透肉度、色阶冷暖等无唯一数学解的美术调优，**必须锁定几何/UV（SHA-256 位移为 0）、原贴图经 `Mix` 非破坏性接入，输出 A（保守）/ B（标准）/ C（偏强）同机位三列拼图并做渲染像素阶梯自检，出图后立即停止（Hard Stop）等待用户选档**，严禁擅自删除/合并网格或往下推进。
+7. **硬断言准出与异构并行**：所有红线指标（三维面法线外向性、原生分辨率精确 UV 重叠 `== 0`、实测最小岛距 $\ge 2 \times \text{dilation} + 4$、白色暗部 HSV 饱和度 $S \le 0.12$、全帧 BVH 新增相交 `== 0` 及父面对换面追踪）必须写入失败退出断言；单卡重负载推理（`cH3I` / `cQI` / `Starry3D`）分波次串行，Blender 统一走 `CUDA_VISIBLE_DEVICES=-1` 后台 CPU 模式并行。
+
+---
+
+## 二、 两套体系冲突时的裁决总则（Conflict Arbitration）
+
+当“本地 AI 快速生产 / 赛璐璐技巧”与“商业级分层造型 / 严谨验证标准”出现路线冲突时，严格按以下优先级裁决：
+
+> **总纲：一切技术取舍首先服从已冻结的 `FINAL_ACCEPTANCE.md`（交付载体与着色工艺档位）；审美上限、分层结构与微观验收判据以《商业分层工艺（案例库）》为主；算力调度、阶段排期与主观调参交互以《实战修正流水线》为主；“体型比例”与“着色工艺档位”严格正交解耦。**
+
+| 冲突焦点 | 强制裁决规则 |
+| :--- | :--- |
+| **1. 几何厚度与层次**<br/>*(后期挂 `Solidify` vs 起稿真实裁片截面)* | **以分层结构为主（与头身比无关）**。无论 4 头身还是 8 头身，起稿即明确“单面布片+Solidify”还是“双面闭合壳”，**已有内外壁的闭合网格严禁再挂 `Solidify` 充当厚度**；翻领、盖片、皮带穿扣必须建真实几何开口与离布间隙（`4–6 mm`），禁止靠贴图画黑线冒充；薄面头发永久禁用 `Solidify`。 |
+| **2. 法线策略**<br/>*(平滑代理笼洗法线 vs 真实主折+双法线 `HN`/`N`)* | **先修几何，再按【着色工艺档位】而非头身比分档**。绝不允许用法线代理掩盖错误侧脸或烂拓扑（必先过裸头关卡）。<br/>- **`Tier-Cel`（清透平涂赛璐璐 / 番剧硬色阶风，适用于任意头身比）**：允许启用脸圆柱、裙钟形笼、发椭球（`0.45`）平滑代理，消除硬边色阶下的碎影与云斑；<br/>- **`Tier-Micro`（商业二游混合微表面风，含纳西妲/可莉/艾尔黛拉等 4 头身萝莉及 7–8 头身角色）**：**以多通道分层为主**——衣裙与配饰保留真实受力主折、车线凹凸与切线法线 `N` + `P`（粗糙/金属/镜面分区），严禁拿大圆锥笼把裙面结构褶洗平；面部优先用 `SDF Lightmap + FaceMask`（兼顾短身圆脸颊干净受光与鼻唇微立体转折）；头发用 `HN` 双法线（`RG` 细起伏 + `BA` 宽束平滑高光）。 |
+| **3. 视角专用 Trick vs 跨场/跨引擎契约**<br/>*(固定投影刘海/相机透眉/`Shader to RGB`)* | **以 `FINAL_ACCEPTANCE.md` 的交付载体与跨场自洽为准**。若终版契约要求导出 VRM/PMX/FBX 跨引擎或 Cycles 渲染，**严禁依赖无法导出的纯 EEVEE `Shader to RGB` 或固定烘入底图的死发影作主效果**；仅在纯 Blender EEVEE 短片交付下才允许启用，且相机透眉等镜头依赖层必须独立放入可一键关闭的辅助集合，交付前过“新进程 `Append` 换场重开”测试。 |
+| **4. 贴图生产路线**<br/>*(`cQI` 多视角烘焙 vs 分层绘制+像素频率预算)* | **分层职责以案例库为主，底色加速用修正管线**。<br/>- Blender 原生规则件（红绳/直杆/银戒/渐变飘带/长袜星线）直接走 **Blender 原生节点 + Cycles `Emit` 无光确定性烘焙**，不绕 AI 抽卡；<br/>- 复杂服饰可用 `cQI + Ito3D bake` 快速生成**纯固有色 `D` 层草稿**，但必须遵循**“留出安静大面 + 按交付镜头屏幕像素宽度砍高频噪点”**审美法则；在 `Tier-Micro` 档位下，**`N / P(粗糙·金属·镜面) / AO` 数据图必须补齐并由几何或显式遮罩确定性生成，严禁停留在单张 `D` 图或靠 AI 伪造法线**。 |
+| **5. 阶段排期与碰撞判据**<br/>*(贴图前是否先调动态物理 & 对象对 vs 父面对)* | **排期以实战修正流程为主**：Gate 2 低模定版后**仅做轻量静态套壳尺度与关节环布线预检**，不提前深陷动态物理（留至 Gate 4/6 总装统一解算）；<br/>**碰撞微观判据以案例库为主**：不仅查新增相交对象对 `== 0`，还须追踪已知连接对的**父面集合（Polygon Pairs）是否换面/加深**，并同时验证 `0.5–1.0 mm` 真实接触间隙（防悬空假通过）。 |
+| **6. 调试交互模式**<br/>*(单变量排错 vs A/B/C 三档展板停顿)* | **客观结构/穿模/通道故障** → 走案例库“复现旧病 + 单变量 A/B + 不动对照”；<br/>**主观审美浓度/色阶/透肉度/柔化比例** → 走实战修正版“锁网格 SHA-256 + A/B/C 三档并排拼图 + 像素阶梯自检 + **Hard Stop 等用户拍板** + 骨架驱动滑块封版”。 |
+
+---
+
+## 三、 按任务选入口（渐进加载路由表）
+
+| 当前任务类型 | 必读参考页 | 配套核心探针 / 审计脚本 |
+| :--- | :--- | :--- |
+| **立项访谈冻结《终版总验收契约》、初始化实时 HTML 进度站、立绘证据分级与拆件** | [01_evidence_and_pose.md](references/01_evidence_and_pose.md) | [update_progress_site.py](scripts/update_progress_site.py) · [image_sets.py](scripts/image_sets.py) · [fit_views.py](scripts/fit_views.py) |
+| **素体起稿与清洗、裸头正/侧/45°转面、眼部四层对位、手掌弓蹼与握持贴地** | [02_head_body_hands.md](references/02_head_body_hands.md) | [outline_probe.py](scripts/outline_probe.py) · [eye_section.py](scripts/eye_section.py) · [hand_views.py](scripts/hand_views.py) |
+| **部件三路分流、四边面边流算术、防镜像重叠 UV 与轻量静态套壳预检** | [03_geometry_and_uv.md](references/03_geometry_and_uv.md) | [audit_obj_uv.py](scripts/audit_obj_uv.py) · [flow_probe.py](scripts/flow_probe.py) · [uv_probe.py](scripts/uv_probe.py) · [garment_section.py](scripts/garment_section.py) |
+| **审美分层制造（安静大面/频率预算）、cQI 与原生 Emit 双轨烘焙、NPR 法线代理、商业多通道与场景/水体** | [04_ai_tex_and_npr_shaders.md](references/04_ai_tex_and_npr_shaders.md) | [check_render_grades.py](scripts/check_render_grades.py) · [scene_probe.py](scripts/scene_probe.py) |
+| **薄面头发造型（联动 `/tref`）、软边与穿出遮罩、发冠断色排查、Head/Spine 混合权重与 SpringBone** | [05_hair_and_dynamics.md](references/05_hair_and_dynamics.md) + 同级 [../tressform/SKILL.md](../tressform/SKILL.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · `../tressform/scripts/inspect_hair.py` |
+| **跨会话接手体检、A/B/C 封版驱动、全帧父面对动态验收、MMD VMD 适配与多场景成片** | [06_qa_handoff_and_film.md](references/06_qa_handoff_and_film.md) | [scan_bvh_motion.py](scripts/scan_bvh_motion.py) · [rig_profile.py](scripts/rig_profile.py) · [inspect_vmd.py](scripts/inspect_vmd.py) · [check_clip.py](scripts/check_clip.py) |
+
+---
+
+## 四、 端到端新建角色的八道关卡（Gate 00 – Gate 6）
+
+从零制作完整角色时，严格按以下关卡推进；**每完成一关必须调用 `update_progress_site.py` 追加日志并刷新 `progress_hub/index.html`**，前一关未过硬断言禁止进入下一关：
+
+0. **Gate 00（立项访谈、终版总验收契约冻结与进度站初始化）**：向用户提问明确**体型比例、独立着色工艺档位（`Tier-Cel` vs `Tier-Micro`）、交付载体/引擎、重点材质/动作预期、成片规格**五项终版目标 → 运行 `update_progress_site.py init` 生成冻结的 `00_Acceptance/FINAL_ACCEPTANCE.md`、`PROJECT_LOG.md` 与可视化追踪网站 `progress_hub/index.html`（见 [01](references/01_evidence_and_pose.md)）。
+1. **Gate 0（设定与拆件）**：主参考图降采样防 OOM → 标准正背 A/T-Pose（核实左右不对称件未镜像翻转） → 拆件后跑《结构拓扑核对表》确认星角数、露背开口、前后摆高差与原设 100% 一致，同步更新进度站（见 [01](references/01_evidence_and_pose.md)）。
+2. **Gate 1（素体、裸头与手足）**：VRoid 毛坯清除基础内搭残留黑底 → 过无发裸头正/90°正侧/45°灰模关卡、眼部四层递进对位与耳廓内收 → 套蓬裙粗壳校核下肢粗细比例 → 校核大小鱼际/指蹼弧、落脚贴地与手持道具真实对掌握姿（指腹间隙 `0.5–1.0 mm`）（见 [02](references/02_head_body_hands.md)）。
+3. **Gate 2（智能几何分流、零缺陷 UV 与静态套壳预检）**：仅饱满闭合有机大块走 `Starry3D`；露背衣身、多层衬裙、对称硬饰、直杆丝带直接走 Blender 原生裁片/参数化建模（含真实开口间隙与四边面边流检验）；连脚长袜走素体拓扑外推。全部低模通过 `audit_obj_uv.py --strict` 八项硬断言，并完成**轻量静态套壳尺度预检**（动态物理留至 Gate 4/6，不在贴图前深陷权重调优）（见 [03](references/03_geometry_and_uv.md)）。
+4. **Gate 3（双轨烘焙、分区暗图与面部 UV 迁移）**：原生规则配件直接用 **Blender 节点 + Cycles `Emit` 确定性烘焙**；复杂服饰走 `Ito3D guide` → `cQI (1440²) + Fun ControlNet`（柔布 Depth / 硬饰蝴蝶结细带 Canny）→ Alpha 腐蚀交集 → `Ito3D bake` + 74 视角零漏色、环向花纹接缝校色及**按色区逐像素暗图 `shade.png`**（防深蓝二次乘黑）；面部虹膜剥离高光独立分层，颈缝零色差（见 [04](references/04_ai_tex_and_npr_shaders.md)）。
+5. **Gate 4（薄面头发与物理装配）**：调用 `/tref` 制作大-中-小节奏薄面发片（禁 `Solidify`、弱描边、底发内退 `4–6 mm`），校验发冠断色；完成贴身传递、代理锥裙骨、三顶点刚体挂点与 Head/Spine 渐变混合发骨链（见 [05](references/05_hair_and_dynamics.md)）。
+6. **Gate 5（NPR / 多通道精修与梯度封版）**：部署面部圆柱、裙面钟形笼、发壳椭球（`0.45`）三大平滑法线代理；通过 A/B/C 三档梯度展板与 `check_render_grades.py` 锁定白发冷银度、黑丝三色标透肉渐变与材质反射分区，封装骨架驱动滑块并验证 `Pixel Parity == 0`（见 [04](references/04_ai_tex_and_npr_shaders.md)、[06](references/06_qa_handoff_and_film.md)）。
+7. **Gate 6（全帧动态、终版契约逐条核销与成片交付）**：运行 `scan_bvh_motion.py` 完成全时间轴连续帧（严禁仅抽关键帧）及极限组合姿态 BVH 零新增穿模、父面对滑移与配饰离面间隙核验；外景/多着色演示视频在独立工程渲染并用 `check_clip.py` 解码核验；最后**对照 `00_Acceptance/FINAL_ACCEPTANCE.md` 逐条附上证据核销**并生成终版 `progress_hub/index.html`（见 [06](references/06_qa_handoff_and_film.md)）。
