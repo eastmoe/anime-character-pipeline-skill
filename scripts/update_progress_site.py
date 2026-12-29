@@ -377,6 +377,26 @@ document.addEventListener('keydown', e => {{ if (e.key === 'Escape') document.ge
 """
 
 
+def warn_if_ch3i_active_alongside_cqi(tools_list: list[dict[str, str]]) -> None:
+    """Emit an unmistakable CLI guard warning whenever cH3I is registered alongside cQI."""
+    has_cqi = any("cqi" in (t["label"] + " " + t["value"]).lower() for t in tools_list)
+    if not has_cqi:
+        return
+    for t in tools_list:
+        combined = (t["label"] + " " + t["value"]).lower()
+        if "ch3i" in combined and not any(
+            tag in combined for tag in ("封存", "停用", "禁用", "不用", "disabled", "archived", "standby")
+        ):
+            print(
+                "[WARN: ENGINE QUALITY GUARD] Detected both 'cQI' and 'cH3I' in registered tools! "
+                "Per S1-S3 & Step-8 benchmarks, cH3I produces dirty sketch noise, 99.94% edge-clipping, "
+                "dropped accessories, and 36.2% orthographic IoU collapse. "
+                "DO NOT invoke cH3I (h3.exe) in Gate 0 or Gate 3 — use cQI (+ Fun ControlNet) exclusively!",
+                flush=True,
+            )
+            break
+
+
 def sync_outputs(project_dir: Path, state: dict[str, Any]) -> None:
     acc_dir = project_dir / "00_Acceptance"
     hub_dir = project_dir / "progress_hub"
@@ -491,6 +511,7 @@ def main() -> int:
             ],
         }
         sync_outputs(project_dir, state)
+        warn_if_ch3i_active_alongside_cqi(tools_list)
         print(f"[OK] Initialized Final Acceptance Contract & Progress Hub at {project_dir / 'progress_hub' / 'index.html'}")
         return 0
 
@@ -506,6 +527,7 @@ def main() -> int:
             existing[item["label"]] = item
         state["tools"] = [existing[k] for k in order]
         sync_outputs(project_dir, state)
+        warn_if_ch3i_active_alongside_cqi(state["tools"])
         print(f"[OK] Updated {len(incoming)} toolchain entries (total={len(state['tools'])}) and refreshed progress_hub/index.html")
         return 0
 

@@ -3,7 +3,7 @@
 二次元 / 动画风格三维角色、服装、配饰、场景与短片的端到端制作、精修与证据化验收 Agent Skill。
 
 融合了两条实战经验线：
-- **本地 AI 生成与正交烘焙管线**：`cH3I` / `cQI + Fun ControlNet` / `VRoid Studio` / `Starry3D` / `Ito3D`，含单卡显存分波次调度、后台 CPU 并行及 A/B/C 三档梯度选档与封版驱动协议。
+- **本地 AI 生成与正交烘焙管线（含实测引擎质量分级）**：以 **`cQI (Qwen-Image-2.1) + Fun ControlNet` 为全阶段唯一 2D 生图与正交贴图主力**（多工具并存时自动封存劣质 `cH3I`），联动 `VRoid Studio` / `Starry3D` / `Ito3D`，含单卡显存分波次调度、后台 CPU 并行及 A/B/C 三档梯度选档与封版驱动协议。
 - **商业级 Blender 分层造型与诊断体系**：裸头/手掌/眼型四层递进关卡、安静大面与屏幕像素频率预算、`Tier-Cel` / `Tier-Micro` 正交工艺档位、只读探针与父面对（Polygon Pairs）碰撞追踪。
 
 > 本仓库为私有技能包。薄面头发造型部分可与同级 `tressform`（`/tref`）技能联动使用。

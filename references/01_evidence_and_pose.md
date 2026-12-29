@@ -1,6 +1,6 @@
 # 01 · 立项终版契约、实时进度站、立绘证据分级与部件拆解
 
-本页定义开工前的**立项访谈与《终版总验收契约》冻结机制**、**全周期 HTML 进度展示站同步机制**，以及《插画多图证据边界》与本机 `cH3I / cQI` 实测预处理红线。
+本页定义开工前的**立项访谈与《终版总验收契约》冻结机制**、**全周期 HTML 进度展示站同步机制**、《插画多图证据边界》，以及**本地 2D 生图引擎实测质量天梯（`cQI` 全流程唯一主力 vs `cIDEO / cH3I` 质量缺陷与禁用边界）**。
 
 ---
 
@@ -36,7 +36,9 @@
 6. **维度 F · 本地工具链路径、MCP 状态与反退化铁律（必须实锤落盘，严禁诱导弃用成熟工具！）**：
    - **Blender 与插件**：`blender.exe` 绝对路径与版本、`blender-mcp` 是否可用、`VRM_Addon_for_Blender` / `mmd_tools` 插件目录；
    - **素体与头发专精工具（多路径扫描 + 第一优先推荐！）**：主动扫描本机 Steam/Program Files 下的 `VRoid Studio`（及 `vroid-studio-mcp`），以及 `.agents/skills/tressform`、`skills/tressform`、相邻项目与 `~/.agents/skills/tressform`（即使当前项目未放 `tressform`，也必须 100% 遵守 [05_hair_and_dynamics.md](05_hair_and_dynamics.md) 自包含的六大三维薄面头发铁律）！**只要本机存在 `VRoid Studio` / `cQI` / `Ito3D` / `Starry3D`，必须将其列为默认首选项，严禁诱导用户退化为纯代码替代**；
-   - **2D 生图、粗模与烘焙小工具及【硬件离线熔断死命令】**：登记 `cH3I`、`cQI`（及 Fun ControlNet）、`Starry3D`、`Ito3D-Workflow` 目录。**硬件离线即刻熔断铁律：在开工或任意阶段若检出本机 GPU 处于 `Code 43` / 驱动掉线 / CUDA 不可用导致已登记的 `cQI / cH3I / Starry3D` 无法运行，必须立即停止（Fail-Stop）并向用户报障等待恢复硬件，绝对禁止自作主张静默降级为“纯 Python 数学旋转体公式硬搓全身裙装 + `PIL` 画简笔画圆点充当贴图”！一旦用户恢复 GPU，后续阶段必须 100% 走正式视觉控制与烘焙管线！**
+   - **2D 生图、粗模与烘焙小工具及【生图质量天梯 & 硬件离线熔断死命令】**：登记 `cQI`（含 Fun ControlNet Union）、`Starry3D`、`Ito3D-Workflow`（以及可选的 `cIDEO`、`cH3I`）。
+     - **多工具并存严禁调用 `cH3I` 铁律**：**只要本机存在 `cQI`，无论用户在提示词里列出了多少个生图工具（哪怕同时列了 `cQI`、`cIDEO`、`cH3I`），Gate 0（标准 A/T-Pose 姿态图、2D 部件拆解图）与 Gate 3（多视角正交贴图）都必须 100% 锁定 `cQI` 为唯一默认主力！必须在立项确认表与 `FINAL_ACCEPTANCE.md` 工具链清单中主动将 `cH3I` 标注为“已检出，按实测质量红线封存停用（防素描脏线、漏配饰与正交坍缩）”**，绝不允许在 Gate 0 偷跑 `h3.exe`！
+     - **硬件离线即刻熔断铁律**：若检出本机 GPU 处于 `Code 43` / 驱动掉线导致已登记的 `cQI / Starry3D` 无法运行，**必须立即停止（Fail-Stop）并向用户报障等待恢复硬件**，绝对禁止静默降级为“纯 Python 数学旋转体公式硬搓全身裙装 + `PIL` 画简笔画圆点充当贴图”！
    - **脚本与媒体环境**：项目 Python 虚拟环境路径（含 `numpy/scipy/shapely/Pillow`）、`ffmpeg/ffprobe` 目录及本机 GPU 显存规格。
 7. **模块 G · 角色专属视觉盲区、神态取向与交互节奏深挖（按当前立绘逐条定制提问！）**：
    - **单正面立绘遮挡/背面推定确认**：后背是露背系带还是闭合拉链？后发长短与分束层次？裙底是否有灯笼裤/系带内衬？未露出的鞋履/赤足/脚链款式（或询问用户是否有补充设定图/参考图）？
@@ -56,7 +58,8 @@
   --master-ref "00_Master_Ref/master_ref_3x4.png" `
   --tool "Blender=C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe (5.3.1) + blender-mcp" `
          "Python=.venv-step5\Scripts\python.exe" `
-         "2D生图=cH3I (C:\Users\...\Documents\cH3I) / cQI+FunCN (C:\Users\...\Documents\cQI)" `
+         "2D生图主力=cQI + Fun ControlNet (C:\Users\...\Documents\cQI) [全阶段唯一主力]" `
+         "封存停用生图=cH3I (因素描脏线/漏饰品/超4MP尺度坍缩封存不用) | cIDEO (仅备单图normal/depth辅助)" `
          "素体与粗模=VRoid Studio + MCP / Starry3D (C:\Users\...\Documents\Starry3D)" `
          "重拓扑与烘焙=Ito3D-Workflow (C:\Users\...\Documents\Ito3D-Workflow)" `
          "头发技能=tressform (.agents/skills/tressform)" `
@@ -100,17 +103,28 @@
 
 ---
 
-## 二、 本机生图引擎底层红线（必做预处理）
+## 二、 本地 2D 生图引擎实测质量天梯与调用规范（严禁有 `cQI` 还去调 `cH3I`！）
 
-1. **超清原图 VAE OOM 红线**：
-   - `cH3I` 会将传入的每张 `--image` 按原始全像素尺寸送入 VAE 编码拼入 DiT 序列。若直接喂入 `> 20 MP`（如 `4992×6656` 33.2 MP）高清原图，极易撑爆单卡 32GB 显存或导致单步耗时激增。
-   - **强制规范**：开工第一步用 Lanczos 插值将全身原图降采样为 **`2304×3072`（7.08 MP，严格 3:4 且宽高均为 32 倍数）** 作为全局 `master_ref_3x4.png`；五官、胸针、杖头雕花等高频细节从超清原图上**原比例裁切 `1536×1536` 或 `2048×2048` 局部特写**单独传入。
-2. **GDI+ 丢弃 Alpha 导致的“透明黑底污染”红线**：
-   - `cH3I` 读取 PNG 时直接截取 RGB 三通道丢弃 Alpha，`Ito3D guide` 输出的透明背景 `{0,0,0,0}` 会直接变成纯黑背景，在白发、白色荷叶边、浅色袖环边缘诱发严重黑边。
-   - **强制规范**：任何带透明通道的法线引导图或抠图参考在喂给 `cH3I / cQI` 前，必须先备份原始 Alpha 通道，再按 Alpha 合成为 **`#FFFFFF` 纯白底**（常规部件拆图）或 **`#808080` 中性灰底**（多视角法线/深度控制与白发/白布贴图生成）。
-3. **`--mode reference` 与 `--mode edit` 严格分工**：
-   - 转标准正背 A/T-Pose、拆分独立部件：用 `--mode reference` 允许居中重排构图。
-   - 正交法线转贴图、面部 2D UV 模板重绘：用 **`cQI + Fun ControlNet`（首选主力）** 或 `cH3I --mode edit`（首图放几何模板锚定像素坐标，严禁用 `reference` 导致构图偏移）。
+> [!CAUTION]
+> **为什么在有 `cQI` 时绝对禁止调用 `cH3I`？（源自 `S1–S3` 与 `Pre-Step-8` 双重真机横评实测）**
+> 在同一张 Tesla V100 32GB 上对 **`cQI`（Qwen-Image-2.1 Turbo + Fun ControlNet）**、**`cIDEO`（Ideogram 4.6 dev）** 与 **`cH3I`（H3-Image INT8）** 做的全维度对比实测证明：**`cH3I` 在全流程各环节质量均垫底且埋有严重结构炸弹**：
+> 1. **Gate 0 姿态转正与拆件（`S1–S3` 实测）**：`cH3I` 会引入油腻黑灰铅笔素描杂线破坏清透赛璐璐画风；画幅顶天立地（`height_pct = 99.94%, y_top = 0.0%`）极易切掉呆毛与脚底；**高频漏掉关键配饰（如侧发蝴蝶结、手指戒指、篡改露背肩带）且极易把背面视图的左右不对称长袜镜像翻转**！相比之下，**`cQI`（`1248×1664`）** 完美还原原画柔和五官与清透色彩、自动留出 `8%–10%` 安全白边（中心偏移仅 `0.04%–0.08%`）、正背角色左右解剖一致性最高且速度快 3 倍（~25–64s/张）。
+> 2. **Gate 3 多视角正交贴图与 `Ito3D bake`（`Step 8` 实测）**：`cH3I 4MP` 描粗黑边、色偏高达 `ΔRGB = 105.7`、擅自把 3D 衣摆改回 2D 莲花瓣、`A07` 杖头 `IoU` 跌至 `85.17%` 且底部严重串蓝（`Bleed 7.05%`）；一旦升至 `16MP / 32MP`，`cH3I` 发生灾难性**尺度坍缩（`C01 IoU = 36.24%`，`63.7%` 烘焙全空，且 `steppe` 解码崩溃）**！
+
+### 1. 三款本地 2D 引擎严格分级调度表
+
+| 优先级档位 | 引擎名称 | 允许承担的任务 | 严禁承担的任务与硬性约束 |
+| :--- | :--- | :--- | :--- |
+| **🥇 T0 全阶段唯一默认主力** | **`cQI`**<br/>*(Qwen-Image-2.1 + Fun ControlNet Union)* | **① Gate 0 标准正/背 A-Pose 与 T-Pose 基准图**（`1248×1664` 3:4，`turbo: true`）；<br/>**② Gate 0 立体空壳 2D 部件拆解图**（`1440×1440` 1:1）；<br/>**③ Gate 3 复杂服饰/硬饰多视角正交贴图生成**（`1440×1440` + `--control`，柔布用平滑 `Depth` `IoU 97.5%`，硬饰/蝴蝶结用精简 `Canny` `IoU 98.4%–99.4%`）；<br/>**④ 面部独立虹膜底图**（`1440×1440` 瞳廓控制）。 | - 单图最大面积 `2,097,152` 像素（宽高为 16 倍数，如 `1248×1664` 或 `1440×1440`）；<br/>- 多参考图在提示词中显式写清 `<image1>`、`<image2>` 主体关系，且参考图比例尽量与输出画幅一致防拉伸；<br/>- 启用 `--control` 时 `<image1>` **只能传纯白底 2D 设计图，严禁混传法线图**；<br/>- 请求 JSON 与临时图片尽量用**纯 ASCII 路径**；关闭或退出 `cqi.exe` 常驻服务（`resident` 占 ~23GB 显存）后再启动 `Starry3D`。 |
+| **🥈 T1 专项辅助（非贴图主力）** | **`cIDEO`**<br/>*(Ideogram 4.6 dev)* | 仅限单图 `mode=normal` / `mode=depth` Schematic LoRA 辅助估计表面法线或相对深度；或无 `cQI` 时作 Gate 0 备选（须人工严查五官比例与背视左右长袜翻转）。 | **严禁用于多图正交贴图烘焙**：其 `reference` 模式完全无视正交模板（`A07 IoU = 13.86%`，烘焙 `82%` 漏空）；其 `edit` 模式仅吃单图，会把低模三角面全描成黑色漫画线且丢失宝石配色（`A07` 蓝宝石仅剩 `1.93%`）。 |
+| **🚫 T2 默认封存禁用** | **`cH3I`**<br/>*(H3-Image INT8)* | **只要本机有 `cQI` 即全程封存不用！**（仅在某台机器既无 `cQI` 也无 `cIDEO` 时才允许降级应急，且画布严禁超 `4MP`、输入原图必先降采样至 `≤ 7MP` 防 OOM）。 | **多工具并存时严禁调用 `h3.exe`！** 绝不允许因贪图高像素数字在 Gate 0 调 `cH3I --mode reference` 导致画风变脏或漏掉发饰/戒指。 |
+
+### 2. 图像输入通用预处理红线
+1. **备份 Alpha 并强制垫纯白底 / 中性灰底（防透明黑底污染）**：
+   - 超清立绘（如 `4992×6656`）先备份原始 Alpha 通道，按 Alpha 合成为 **`#FFFFFF` 纯白底**后，Lanczos 降采样保存 `2304×3072` 全局主参考图（`master_ref_3x4.png`）及匹配 `cQI` 3:4 画幅的 `1248×1664` 条件图；五官、额冠、胸针、杖头、踝铃从超清原图上**原比例裁切 `1536×1536` 特写**作为局部真值。
+   - 多视角正交引导图或白发/白布控制图在生成前按需垫 `#FFFFFF` 纯白底或 `#808080` 中性灰底，杜绝透明像素 `{0,0,0,0}` 诱发黑边。
+2. **用户已提供可信背图/侧图时直接采信，不拿 AI 重绘覆盖原件**：
+   - 若用户已提供背面无发图（如 `A_Pose_Back_BareBack.png`）或三视图，直接将其登记为背部剪裁真值（盘发仅作看清露背结构的辅助，披散长发仍以正面主立绘为准）；仅用 `cQI` 补齐缺失的同姿态正面比例尺，且**生成图漏掉的任何原画细节（发结、戒指、飘带）一律以 L1 原画为准列入 `lock-parts` 必做清单**。
 
 ---
 
@@ -135,6 +149,6 @@
 
 ## 四、 单卡 GPU 显存分波次调度与后台稳定性
 
-- **分波次串行**：`cH3I`（峰值 22–28 GB）、`cQI`、`Starry3D`（满速档 18–26 GB）严禁同时常驻显存。按 `Wave 1 (2D 姿态与拆图) → Wave 2 (VRoid 素体) → Wave 3 (有机件 Starry3D 队列) → Wave 4 (Ito3D + cQI 贴图队列)` 顺序推进，切换前用 `nvidia-smi` 确认上一进程已彻底释放显存。
+- **分波次串行（注意释放 `cQI` 常驻显存）**：`cQI`（`resident=true` 常驻约 23 GB，带 Fun ControlNet 时自动卸载 TE 控显存）与 `Starry3D`（满速档 18–26 GB）严禁同时争抢单卡显存。按 `Wave 1 (cQI 2D 姿态与立体空壳拆图 → 退出释放显存) → Wave 2 (VRoid 素体) → Wave 3 (有机粗坯 Starry3D 队列 → 释放显存) → Wave 4 (Ito3D guide + cQI Fun ControlNet 正交贴图 + Ito3D bake)` 顺序推进，波次切换前用 `nvidia-smi` 确认上一进程已彻底退出释放显存，且纯 ASCII 路径传参防编码异常。
 - **Blender 零显存并行**：在 GPU 跑生图或白模队列期间，所有 Blender 网格归正、UV 展开、截面探针与 BVH 碰撞扫描均设置环境变量 `CUDA_VISIBLE_DEVICES=-1`，以 `blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P <script.py>` 在 CPU 后台独立并发。
 - **Windows 批处理防断档**：批量队列（如 52 张多视角贴图）必须使用 `.tmp` 临时文件写入后 `Path.replace()` 原子落盘，配 `msvcrt` 文件锁与 `status.json` 断点续跑记录，并对 Windows 文件句柄瞬时占用做重试保护。
