@@ -459,6 +459,7 @@ def main() -> int:
                 )
 
     report = {
+        "audit_signature": "anime-character-pipeline/physics-v2",
         "blend_file": bpy.data.filepath,
         "character_height_m": round(char_height, 3),
         "actions_in_file": [a.name for a in bpy.data.actions],

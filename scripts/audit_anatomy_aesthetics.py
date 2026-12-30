@@ -833,6 +833,106 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
     }
 
 
+def audit_proportion_bust_and_visor_gap(meshes: list[bpy.types.Object], blend_path: str) -> dict[str, Any]:
+    """Catch 5th-test failure modes:
+    1. Chibi/short-proportioned character (<= 4.9 heads) retaining unflattened adult VRoid F00 bust
+       while squashing torso Z, producing grotesque horizontal shelf-breasts (bust_vs_rib > 18 mm).
+    2. Visor-detached bangs or tiara pushed > 54 mm forward in front of actual forehead skin
+       (escaping generic floating-mesh checks because subparts touch each other or crown root).
+    3. Cross-workspace plagiarism clues in sibling build scripts (re-indexing coordinates from prior tests).
+    """
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    char_meshes = [o for o in meshes if not is_env_mesh(o) and "outline" not in o.name.lower()]
+
+    face_objs = [o for o in char_meshes if any(k in o.name.lower() for k in ("face", "head_skin", "脸"))]
+    body_objs = [o for o in char_meshes if o.name.lower() in ("body", "素体") or "body" in o.name.lower()]
+    if not face_objs or not body_objs:
+        return {"evaluated": False, "hard_violations": [], "plagiarism_clues": []}
+
+    fe = max(face_objs, key=lambda o: len(o.data.vertices)).evaluated_get(deps)
+    be = max(body_objs, key=lambda o: len(o.data.vertices)).evaluated_get(deps)
+    fme = fe.to_mesh()
+    bme = be.to_mesh()
+    if not fme or not bme or len(fme.vertices) == 0 or len(bme.vertices) == 0:
+        if fme:
+            fe.to_mesh_clear()
+        if bme:
+            be.to_mesh_clear()
+        return {"evaluated": False, "hard_violations": [], "plagiarism_clues": []}
+
+    fpts = [fe.matrix_world @ v.co for v in fme.vertices]
+    bpts = [be.matrix_world @ v.co for v in bme.vertices]
+    fe.to_mesh_clear()
+    be.to_mesh_clear()
+
+    fz0, fz1 = min(p.z for p in fpts), max(p.z for p in fpts)
+    fh = max(0.12, fz1 - fz0)
+    ch = max(fz1, max(p.z for p in bpts)) - min(p.z for p in bpts)
+    heads_ratio = round(ch / fh, 2)
+
+    hard_violations: list[str] = []
+
+    # 1. Unflattened adult shelf-bust on <= 4.9-head character
+    rib_ys = [p.y for p in bpts if (fz0 - 0.28 * ch) <= p.z <= (fz0 - 0.22 * ch) and abs(p.x) <= 0.08]
+    bust_ys = [p.y for p in bpts if (fz0 - 0.16 * ch) <= p.z <= (fz0 - 0.05 * ch) and abs(p.x) <= 0.085]
+    bust_vs_rib_mm = round((min(rib_ys) - min(bust_ys)) * 1000.0, 1) if (rib_ys and bust_ys) else 0.0
+    if heads_ratio <= 4.9 and bust_vs_rib_mm > 18.0:
+        hard_violations.append(
+            f"unflattened_adult_shelf_bust_on_short_proportion_body(heads={heads_ratio}<=4.9,bust_overhang={bust_vs_rib_mm}mm>18.0mm)"
+        )
+
+    # 2. Forehead skin vs front bangs / tiara visor overhang gap
+    fore_skin_ys = [p.y for p in fpts if (fz0 + 0.52 * fh) <= p.z <= (fz0 + 0.78 * fh) and abs(p.x) <= 0.045]
+    y_skin = min(fore_skin_ys) if fore_skin_ys else 0.0
+    tiara_max_gap_mm = 0.0
+    if fore_skin_ys:
+        for o in char_meshes:
+            low = o.name.lower()
+            if any(k in low for k in ("a01", "tiara", "diadem", "额冠", "月冠")) and any(
+                k in low for k in ("crescent", "prism", "polar", "moon", "star")
+            ):
+                oe = o.evaluated_get(deps)
+                me = oe.to_mesh()
+                if me:
+                    ays = [
+                        (oe.matrix_world @ v.co).y
+                        for v in me.vertices
+                        if abs((oe.matrix_world @ v.co).x) <= 0.045
+                    ]
+                    oe.to_mesh_clear()
+                    if ays:
+                        tiara_max_gap_mm = max(tiara_max_gap_mm, round((y_skin - min(ays)) * 1000.0, 1))
+        if tiara_max_gap_mm > 56.0:
+            hard_violations.append(
+                f"visor_detached_forehead_tiara_or_bangs(tiara_front_overhang_from_forehead_skin={tiara_max_gap_mm}mm>56.0mm)"
+            )
+
+    # 3. Cross-workspace plagiarism clue scan in local src/*.py
+    plagiarism_clues: list[str] = []
+    if blend_path:
+        proj_root = Path(blend_path).resolve().parent.parent
+        src_dir = proj_root / "src"
+        if src_dir.is_dir():
+            for pyf in sorted(src_dir.glob("*.py")):
+                try:
+                    txt = pyf.read_text(encoding="utf-8", errors="ignore")
+                except Exception:
+                    continue
+                for pat in ("第四版", "第四次模型测试", "旧头包围盒", "../星月-", "..\\星月-"):
+                    if pat in txt:
+                        plagiarism_clues.append(f"{pyf.name}:contains('{pat}')")
+
+    return {
+        "evaluated": True,
+        "heads_ratio": heads_ratio,
+        "bust_vs_rib_overhang_mm": bust_vs_rib_mm,
+        "tiara_forehead_overhang_mm": tiara_max_gap_mm,
+        "hard_violations": hard_violations,
+        "plagiarism_clues": plagiarism_clues,
+    }
+
+
 def main() -> int:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
@@ -884,6 +984,7 @@ def main() -> int:
         max_skirt_flare_deg=args.max_skirt_flare_deg,
     )
     shader_info = inspect_render_and_skin_shaders(scene, meshes)
+    bust_visor_info = audit_proportion_bust_and_visor_gap(meshes, bpy.data.filepath)
     commercial_gaps = inspect_commercial_game_gaps(meshes) if (args.commercial_audit or args.strict_commercial) else None
 
     violations: list[str] = []
@@ -944,6 +1045,11 @@ def main() -> int:
     if shader_info["raw_pbr_clay_skin_materials"]:
         violations.append(f"raw_pbr_clay_skin_shader_without_npr_toon({shader_info['raw_pbr_clay_skin_materials']})")
 
+    for hv in bust_visor_info.get("hard_violations") or []:
+        violations.append(hv)
+    if bust_visor_info.get("plagiarism_clues"):
+        violations.append(f"cross_workspace_prior_model_plagiarism({bust_visor_info['plagiarism_clues'][:6]})")
+
     commercial_warnings: list[str] = []
     if commercial_gaps is not None:
         if commercial_gaps["flat_shaded_disco_faceted_meshes"]:
@@ -976,6 +1082,7 @@ def main() -> int:
     }
 
     report = {
+        "audit_signature": "anime-character-pipeline/anatomy-v2",
         "blend": bpy.data.filepath,
         "visible_mesh_count": len(meshes),
         "max_evaluated_triangles_budget": args.max_tris,
@@ -985,6 +1092,7 @@ def main() -> int:
         "nail_evidence": nail_info,
         "topology_uv_and_poly_budget": uv_poly_info,
         "hair_garment_and_attachment_audit": integrity_info,
+        "proportion_bust_and_visor_audit": bust_visor_info,
         "render_and_skin_audit": shader_info,
         "commercial_game_benchmark_gaps": commercial_gaps,
         "commercial_warnings": commercial_warnings,

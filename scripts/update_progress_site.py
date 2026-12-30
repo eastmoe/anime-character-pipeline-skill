@@ -457,6 +457,11 @@ def main() -> int:
     p_log.add_argument("--metric", nargs="*", default=[], help="Key=Value metrics (e.g. UV重叠=0 帧相交=0)")
     p_log.add_argument("--media", nargs="*", default=[], help="Label=RelPath or RelPath images/videos to showcase")
     p_log.add_argument("--file", nargs="*", default=[], help="Label=RelPath deliverable files/reports")
+    p_log.add_argument(
+        "--allow-unverified-gate6",
+        action="store_true",
+        help="Emergency override only: allow marking Gate6 done without passing official signed audit JSON reports",
+    )
 
     p_chk = sub.add_parser("check-item", help="Update a Final Acceptance Contract item status and evidence")
     p_chk.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
@@ -551,6 +556,31 @@ def main() -> int:
         return 0
 
     if args.cmd == "log":
+        if args.gate.lower() == "gate6" and args.gate_status == "done" and not args.allow_unverified_gate6:
+            anat_ok = False
+            phys_ok = False
+            for jf in project_dir.rglob("*.json"):
+                if ".agents" in jf.parts or ".venv" in jf.parts or "node_modules" in jf.parts:
+                    continue
+                try:
+                    jdata = json.loads(jf.read_text(encoding="utf-8-sig"))
+                except Exception:
+                    continue
+                if not isinstance(jdata, dict):
+                    continue
+                sig = jdata.get("audit_signature", "")
+                if sig == "anime-character-pipeline/anatomy-v2" and jdata.get("ok") is True:
+                    anat_ok = True
+                elif sig == "anime-character-pipeline/physics-v2" and jdata.get("status") in ("PASS", "WARN"):
+                    phys_ok = True
+            if not (anat_ok and phys_ok):
+                raise SystemExit(
+                    f"[BLOCKED: GATE 6 OFFICIAL AUDIT VERIFICATION FAILED] Cannot mark Gate6 as 'done'! "
+                    f"Found passing official anatomy audit={anat_ok}, passing official physics audit={phys_ok}. "
+                    f"You MUST actually run the official skill scripts 'scripts/audit_anatomy_aesthetics.py --strict --out checks/anatomy_audit.json' "
+                    f"and 'scripts/audit_physics_readiness.py --strict --out checks/physics_audit.json' and fix all violations before completing Gate 6 "
+                    f"(writing a custom dummy audit script is strictly forbidden!)."
+                )
         if args.gate_status:
             for g in state["gates"]:
                 if g["id"].lower() == args.gate.lower():
