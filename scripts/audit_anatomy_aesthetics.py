@@ -625,7 +625,7 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
             for p in pts
             if abs(p.x) <= 0.36 * face_w and p.y <= f_ymin + 0.32 * face_h and p.z >= f_zmin + 0.25 * face_h
         ]
-        if len(fringe_pts) >= 6 and overall_min_z >= z_lash_top - 0.28 * face_h:
+        if len(fringe_pts) >= 6 and overall_min_z >= z_lash_top - 0.18 * face_h:
             min_z = min(p.z for p in fringe_pts)
             fore_ys = [p.y for p in fringe_pts if z_forehead_lo <= p.z <= z_forehead_hi]
             front_y = min(fore_ys) if fore_ys else min(p.y for p in fringe_pts)
@@ -642,12 +642,13 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
             f"boxy_square_helmet_dome(upper_to_mid_width_ratio={dome_squareness_ratio}>0.88)"
         )
 
-    # 2. High-cropped bangs exposing bare rectangular forehead (fewer than 2 bang locks reaching below lash_top, or median bang tip above lash_top)
-    locks_reaching_eyes = [n for (n, mz, _) in bang_tip_zs if mz <= z_lash_top - 0.02 * face_h]
-    high_cropped_locks = [f"{n}(Δlash={round((mz - z_lash_top)*1000, 1)}mm)" for (n, mz, _) in bang_tip_zs if mz > z_lash_top + 0.01 * face_h]
-    if bang_tip_zs and (len(high_cropped_locks) >= max(2, len(bang_tip_zs) // 2) or len(locks_reaching_eyes) < 2):
+    # 2. High-cropped bangs exposing bare rectangular forehead (any inner forehead bang stopping above lash_top, or central tip failing to drop >=18mm into eye zone)
+    central_drops = [z_lash_top - mz for (_, mz, _) in bang_tip_zs]
+    max_central_drop_mm = round(max(central_drops) * 1000.0, 1) if central_drops else 0.0
+    high_cropped_locks = [f"{n}(Δlash=+{round((mz - z_lash_top)*1000, 1)}mm)" for (n, mz, _) in bang_tip_zs if mz > z_lash_top + 0.003 * face_h]
+    if bang_tip_zs and (len(high_cropped_locks) >= 1 or max_central_drop_mm < 18.0):
         issues.append(
-            f"high_cropped_forehead_bangs(above_lash={high_cropped_locks[:5]},reaching_eye_level={len(locks_reaching_eyes)})"
+            f"high_cropped_forehead_bangs(above_lash={high_cropped_locks[:5]},max_center_drop_mm={max_central_drop_mm})"
         )
 
     # 3. Single-shell / weak front-to-back ΔY layering check across central bang locks
