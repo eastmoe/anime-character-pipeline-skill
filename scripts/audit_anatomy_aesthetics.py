@@ -529,6 +529,166 @@ def inspect_commercial_game_gaps(meshes: list[bpy.types.Object]) -> dict[str, An
         "untapered_outline_modifiers_without_vertex_group": sorted(untapered_outline_mods),
         "untinted_solid_color_outline_materials": sorted(untinted_outline_mats),
         "front_bangs_and_dome_audit": inspect_front_bangs_and_dome_shape(char_meshes),
+        "silhouette_trim_and_pose_audit": inspect_silhouette_trim_and_showcase_pose(char_meshes),
+    }
+
+
+def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object]) -> dict[str, Any]:
+    """Audit the 4 subtle silhouette/pose fidelity traps discovered in the 4th test post-mortem:
+    1. Forehead tiara/diadem (A01) proportion vs face width & aspect ratio (preventing tiny round rings).
+    2. Front shoulder straps parallel/overwide 'overalls' look (splay < 4.5 deg & width > 10 mm).
+    3. Sheer chiffon/tulle streamers framed with opaque solid tube piping ('surfboard paddle veils').
+    4. Showcase pose rigidity & local-vs-world bone axis bug (0.0 deg Hips/Spine/Legs soldier stance,
+       or Head rotated in Yaw instead of true frontal World Roll tilt).
+    """
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    issues: list[str] = []
+
+    # Face width reference
+    face_w = 0.25
+    face_objs = [o for o in char_meshes if any(k in o.name.lower() for k in ("face", "head_skin", "脸"))]
+    if face_objs:
+        fe = max(face_objs, key=lambda o: len(o.data.vertices)).evaluated_get(deps)
+        fme = fe.to_mesh()
+        if fme and len(fme.vertices) > 0:
+            fxs = [(fe.matrix_world @ v.co).x for v in fme.vertices]
+            face_w = max(0.12, max(fxs) - min(fxs))
+        if fme:
+            fe.to_mesh_clear()
+
+    # 1. Forehead Tiara / Crescent aspect & face-width ratio check
+    tiara_crescents = [
+        o
+        for o in char_meshes
+        if any(k in o.name.lower() for k in ("a01", "tiara", "diadem", "额冠", "月冠"))
+        and any(k in o.name.lower() for k in ("crescent", "moon", "arc", "circlet", "main", "月"))
+        and "little" not in o.name.lower()
+    ]
+    tiara_metrics: dict[str, Any] = {}
+    if tiara_crescents:
+        c_pts: list[Vector] = []
+        for o in tiara_crescents:
+            oe = o.evaluated_get(deps)
+            me = oe.to_mesh()
+            if me:
+                c_pts.extend([oe.matrix_world @ v.co for v in me.vertices])
+                oe.to_mesh_clear()
+        if c_pts:
+            cw = max(p.x for p in c_pts) - min(p.x for p in c_pts)
+            ch = max(1e-4, max(p.z for p in c_pts) - min(p.z for p in c_pts))
+            w_to_face = round(cw / face_w, 3)
+            aspect_wh = round(cw / ch, 3)
+            tiara_metrics = {"width_to_face_ratio": w_to_face, "frontal_aspect_w_over_h": aspect_wh}
+            if w_to_face < 0.42 or aspect_wh < 1.65:
+                issues.append(
+                    f"undersized_or_circular_tiara_arc(W/FaceW={w_to_face}<0.42_or_W/H={aspect_wh}<1.65)"
+                )
+
+    # 2. Front Shoulder Straps parallel 'overalls' check
+    strap_objs = [
+        o
+        for o in char_meshes
+        if ("strap" in o.name.lower() or "肩带" in o.name.lower())
+        and not any(k in o.name.lower() for k in ("滚边", "piping", "edge", "buckle", "shoe", "ankle"))
+    ]
+    strap_metrics: list[dict[str, Any]] = []
+    for o in strap_objs:
+        oe = o.evaluated_get(deps)
+        me = oe.to_mesh()
+        if not me or len(me.vertices) < 8:
+            if me:
+                oe.to_mesh_clear()
+            continue
+        pts = [oe.matrix_world @ v.co for v in me.vertices]
+        oe.to_mesh_clear()
+        # Isolate front chest-to-clavicle segment (front half of Y)
+        y_mid = 0.5 * (min(p.y for p in pts) + max(p.y for p in pts))
+        f_pts = [p for p in pts if p.y <= y_mid]
+        if len(f_pts) >= 6:
+            z_lo, z_hi = min(p.z for p in f_pts), max(p.z for p in f_pts)
+            dz = z_hi - z_lo
+            if dz >= 0.05:
+                bot_band = [p for p in f_pts if p.z <= z_lo + 0.18 * dz]
+                top_band = [p for p in f_pts if p.z >= z_hi - 0.18 * dz]
+                mid_band = [p for p in f_pts if (z_lo + 0.40 * dz) <= p.z <= (z_lo + 0.60 * dz)]
+                if bot_band and top_band and mid_band:
+                    x_bot = sum(abs(p.x) for p in bot_band) / len(bot_band)
+                    x_top = sum(abs(p.x) for p in top_band) / len(top_band)
+                    splay_deg = round(math.degrees(math.atan2(abs(x_top - x_bot), dz)), 2)
+                    width_mm = round((max(abs(p.x) for p in mid_band) - min(abs(p.x) for p in mid_band)) * 1000.0, 1)
+                    strap_metrics.append({"name": o.name, "front_splay_deg": splay_deg, "width_mm": width_mm})
+                    if splay_deg < 4.5 and width_mm > 9.5:
+                        issues.append(
+                            f"parallel_overwide_overalls_strap({o.name}:splay={splay_deg}deg<4.5,width={width_mm}mm>9.5)"
+                        )
+
+    # 3. Opaque solid tube piping welded onto sheer chiffon/tulle streamers
+    piped_sheer_hits: list[str] = []
+    for o in char_meshes:
+        low = o.name.lower()
+        if any(k in low for k in ("veil", "streamer", "tulle", "chiffon", "流纱", "飘纱", "透纱")) and any(
+            p in low for p in ("滚边", "piping", "selvedge", "rim", "border")
+        ):
+            piped_sheer_hits.append(o.name)
+    if piped_sheer_hits:
+        issues.append(f"opaque_tube_piped_sheer_streamers({piped_sheer_hits[:6]})")
+
+    # 4. World-space Showcase Pose contrapposto & true Head Roll vs Yaw check
+    pose_metrics: dict[str, Any] = {}
+    arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
+    if arms:
+        arm = max(arms, key=lambda a: len(a.data.bones))
+        if arm.data.pose_position == "POSE":
+            def bone_world_vec(candidates: tuple[str, ...]) -> tuple[Vector | None, Vector | None]:
+                for b in arm.data.bones:
+                    blow = b.name.lower()
+                    if any(blow == c or blow.endswith(c) for c in candidates):
+                        pb = arm.pose.bones[b.name]
+                        rest_v = (arm.matrix_world.to_3x3() @ (b.tail_local - b.head_local)).normalized()
+                        pose_v = (arm.matrix_world @ pb.tail - arm.matrix_world @ pb.head).normalized()
+                        return rest_v, pose_v
+                return None, None
+
+            _, head_pose_v = bone_world_vec(("j_bip_c_head", "head"))
+            hips_rest_v, hips_pose_v = bone_world_vec(("j_bip_c_hips", "hips", "pelvis"))
+            spine_rest_v, spine_pose_v = bone_world_vec(("j_bip_c_spine", "spine"))
+            leg_l_rest, leg_l_pose = bone_world_vec(("j_bip_l_upperleg", "upperleg.l", "thigh.l", "upper_leg.l"))
+            leg_r_rest, leg_r_pose = bone_world_vec(("j_bip_r_upperleg", "upperleg.r", "thigh.r", "upper_leg.r"))
+
+            if head_pose_v is not None:
+                # Frontal tilt (World Roll in X-Z plane)
+                world_head_roll_deg = round(math.degrees(math.atan2(head_pose_v.x, max(1e-4, abs(head_pose_v.z)))), 2)
+                pose_metrics["world_head_roll_deg"] = world_head_roll_deg
+                # Also check Head pose bone local rotation magnitude to catch local-Y yaw vs world roll bug!
+                for b in arm.data.bones:
+                    if b.name.lower() in ("j_bip_c_head", "head"):
+                        pb = arm.pose.bones[b.name]
+                        rot_mag_deg = round(math.degrees(pb.rotation_quaternion.angle), 2)
+                        pose_metrics["head_bone_local_rot_deg"] = rot_mag_deg
+                        if rot_mag_deg >= 3.0 and abs(world_head_roll_deg) < 1.2:
+                            issues.append(
+                                f"head_tilt_local_axis_bug(local_rot={rot_mag_deg}deg_became_yaw,world_frontal_roll={world_head_roll_deg}deg)"
+                            )
+
+            deviations: list[float] = []
+            for rv, pv in ((hips_rest_v, hips_pose_v), (spine_rest_v, spine_pose_v), (leg_l_rest, leg_l_pose), (leg_r_rest, leg_r_pose)):
+                if rv is not None and pv is not None:
+                    deviations.append(math.degrees(rv.angle(pv)))
+            if len(deviations) >= 3:
+                max_body_dev = round(max(deviations), 2)
+                pose_metrics["max_torso_leg_contrapposto_deg"] = max_body_dev
+                if max_body_dev < 0.8:
+                    issues.append(
+                        f"rigid_zero_contrapposto_soldier_pose(hips_spine_legs_max_angle={max_body_dev}deg<0.8)"
+                    )
+
+    return {
+        "tiara_metrics": tiara_metrics,
+        "strap_metrics": strap_metrics,
+        "piped_sheer_streamers": piped_sheer_hits,
+        "pose_metrics": pose_metrics,
+        "issues": issues,
     }
 
 
@@ -803,6 +963,9 @@ def main() -> int:
         bang_audit = commercial_gaps.get("front_bangs_and_dome_audit") or {}
         for b_issue in bang_audit.get("issues") or []:
             commercial_warnings.append(b_issue)
+        sil_pose_audit = commercial_gaps.get("silhouette_trim_and_pose_audit") or {}
+        for sp_issue in sil_pose_audit.get("issues") or []:
+            commercial_warnings.append(sp_issue)
         if args.strict_commercial:
             violations.extend(commercial_warnings)
 
