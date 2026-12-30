@@ -528,6 +528,147 @@ def inspect_commercial_game_gaps(meshes: list[bpy.types.Object]) -> dict[str, An
         "single_d_map_garments_missing_normal_or_p_data": sorted(set(single_d_only_garments)),
         "untapered_outline_modifiers_without_vertex_group": sorted(untapered_outline_mods),
         "untinted_solid_color_outline_materials": sorted(untinted_outline_mats),
+        "front_bangs_and_dome_audit": inspect_front_bangs_and_dome_shape(char_meshes),
+    }
+
+
+def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> dict[str, Any]:
+    """Quantitatively audit front bang tip height vs upper eyelash, front-to-back multi-layer ΔY
+    overlap ('layer-over-layer'), and upper-dome vs mid-cheek width ratio (preventing square
+    helmet heads and high-cropped rectangular bare foreheads).
+    """
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+
+    face_candidates = [o for o in char_meshes if any(k in o.name.lower() for k in ("face", "head_skin", "头", "脸"))]
+    if not face_candidates:
+        return {"evaluated": False}
+    face = max(face_candidates, key=lambda o: len(o.data.vertices))
+    fe = face.evaluated_get(deps)
+    fme = fe.to_mesh()
+    if fme is None or len(fme.vertices) == 0:
+        return {"evaluated": False}
+
+    f_pts = [fe.matrix_world @ v.co for v in fme.vertices]
+    f_zmin, f_zmax = min(p.z for p in f_pts), max(p.z for p in f_pts)
+    f_xmin, f_xmax = min(p.x for p in f_pts), max(p.x for p in f_pts)
+    f_ymin, f_ymax = min(p.y for p in f_pts), max(p.y for p in f_pts)
+    face_h = max(0.12, f_zmax - f_zmin)
+    face_w = max(0.12, f_xmax - f_xmin)
+    face_mid_y = 0.5 * (f_ymin + f_ymax)
+
+    lash_zs: list[float] = []
+    brow_zs: list[float] = []
+    for idx, slot in enumerate(fe.material_slots):
+        mlow = (slot.material.name.lower() if slot.material else "")
+        if any(k in mlow for k in ("lash", "eyeline", "cilia", "iris", "eye")):
+            for poly in fme.polygons:
+                if poly.material_index == idx:
+                    lash_zs.append((fe.matrix_world @ poly.center).z)
+        elif "brow" in mlow:
+            for poly in fme.polygons:
+                if poly.material_index == idx:
+                    brow_zs.append((fe.matrix_world @ poly.center).z)
+    fe.to_mesh_clear()
+
+    z_lash_top = max(lash_zs) if lash_zs else (f_zmin + 0.48 * face_h)
+    z_brow_top = max(brow_zs) if brow_zs else (z_lash_top + 0.14 * face_h)
+
+    hair_meshes = [
+        o
+        for o in char_meshes
+        if (
+            any(k in o.name.lower() for k in ("hair", "bang", "sweep", "sideburn", "split", "petal", "lock"))
+            or any("hair" in c.name.lower() for c in o.users_collection)
+        )
+        and not any(
+            s in o.name.lower()
+            for s in ("a01", "a02", "tiara", "silver", "prism", "ahoge", "呆毛", "scalp", "lining", "underlay", "shadow", "back", "wind", "feather", "wave", "lilt")
+        )
+    ]
+    if not hair_meshes:
+        return {"evaluated": False}
+
+    # Measure front-facing hair locks (in front of face_mid_y and within |X| <= 0.75 * face_w)
+    bang_tip_zs: list[tuple[str, float, float]] = []  # (name, min_z, front_y_at_forehead)
+    upper_dome_xs: list[float] = []
+    mid_cheek_xs: list[float] = []
+
+    z_upper_band_lo = z_lash_top + 0.32 * face_h
+    z_upper_band_hi = z_lash_top + 0.50 * face_h
+    z_mid_band_lo = z_lash_top - 0.12 * face_h
+    z_mid_band_hi = z_lash_top + 0.16 * face_h
+    z_forehead_lo = z_lash_top + 0.02 * face_h
+    z_forehead_hi = z_lash_top + 0.28 * face_h
+
+    for o in hair_meshes:
+        oe = o.evaluated_get(deps)
+        me = oe.to_mesh()
+        if me is None or len(me.vertices) == 0:
+            if me is not None:
+                oe.to_mesh_clear()
+            continue
+        pts = [oe.matrix_world @ v.co for v in me.vertices]
+        oe.to_mesh_clear()
+
+        for p in pts:
+            if p.y <= face_mid_y + 0.03 * face_h:
+                if z_upper_band_lo <= p.z <= z_upper_band_hi:
+                    upper_dome_xs.append(abs(p.x))
+                if z_mid_band_lo <= p.z <= z_mid_band_hi:
+                    mid_cheek_xs.append(abs(p.x))
+
+        # Check if this mesh is a genuine front bang (overall lowest tip terminates above chin/mouth, not a long sideburn)
+        overall_min_z = min(p.z for p in pts)
+        fringe_pts = [
+            p
+            for p in pts
+            if abs(p.x) <= 0.36 * face_w and p.y <= f_ymin + 0.32 * face_h and p.z >= f_zmin + 0.25 * face_h
+        ]
+        if len(fringe_pts) >= 6 and overall_min_z >= z_lash_top - 0.28 * face_h:
+            min_z = min(p.z for p in fringe_pts)
+            fore_ys = [p.y for p in fringe_pts if z_forehead_lo <= p.z <= z_forehead_hi]
+            front_y = min(fore_ys) if fore_ys else min(p.y for p in fringe_pts)
+            bang_tip_zs.append((o.name, min_z, front_y))
+
+    issues: list[str] = []
+    upper_w = float(np.percentile(upper_dome_xs, 95)) if len(upper_dome_xs) >= 8 else 0.0
+    mid_w = float(np.percentile(mid_cheek_xs, 95)) if len(mid_cheek_xs) >= 8 else 0.0
+    dome_squareness_ratio = round(upper_w / max(1e-4, mid_w), 3) if (upper_w > 0 and mid_w > 0) else 0.0
+
+    # 1. Square helmet dome detection (upper temple width > 0.88 of mid-cheek hair width)
+    if dome_squareness_ratio > 0.88:
+        issues.append(
+            f"boxy_square_helmet_dome(upper_to_mid_width_ratio={dome_squareness_ratio}>0.88)"
+        )
+
+    # 2. High-cropped bangs exposing bare rectangular forehead (fewer than 2 bang locks reaching below lash_top, or median bang tip above lash_top)
+    locks_reaching_eyes = [n for (n, mz, _) in bang_tip_zs if mz <= z_lash_top - 0.02 * face_h]
+    high_cropped_locks = [f"{n}(Δlash={round((mz - z_lash_top)*1000, 1)}mm)" for (n, mz, _) in bang_tip_zs if mz > z_lash_top + 0.01 * face_h]
+    if bang_tip_zs and (len(high_cropped_locks) >= max(2, len(bang_tip_zs) // 2) or len(locks_reaching_eyes) < 2):
+        issues.append(
+            f"high_cropped_forehead_bangs(above_lash={high_cropped_locks[:5]},reaching_eye_level={len(locks_reaching_eyes)})"
+        )
+
+    # 3. Single-shell / weak front-to-back ΔY layering check across central bang locks
+    layer_depth_span_mm = 0.0
+    if len(bang_tip_zs) >= 2:
+        ys = [fy for (_, _, fy) in bang_tip_zs]
+        layer_depth_span_mm = round((max(ys) - min(ys)) * 1000.0, 2)
+    elif len(bang_tip_zs) == 1:
+        issues.append(f"single_monolithic_bang_slab_without_overlapping_layers({bang_tip_zs[0][0]})")
+
+    return {
+        "evaluated": True,
+        "z_lash_top_m": round(z_lash_top, 4),
+        "z_brow_top_m": round(z_brow_top, 4),
+        "dome_upper_to_mid_width_ratio": dome_squareness_ratio,
+        "front_bang_locks": [
+            {"name": n, "tip_z_m": round(mz, 4), "above_lash_mm": round((mz - z_lash_top) * 1000.0, 1), "front_y_m": round(fy, 4)}
+            for (n, mz, fy) in bang_tip_zs
+        ],
+        "bang_layer_depth_span_mm": layer_depth_span_mm,
+        "issues": issues,
     }
 
 
@@ -658,6 +799,9 @@ def main() -> int:
             commercial_warnings.append(
                 f"untinted_solid_color_outline_materials({commercial_gaps['untinted_solid_color_outline_materials']})"
             )
+        bang_audit = commercial_gaps.get("front_bangs_and_dome_audit") or {}
+        for b_issue in bang_audit.get("issues") or []:
+            commercial_warnings.append(b_issue)
         if args.strict_commercial:
             violations.extend(commercial_warnings)
 
