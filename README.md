@@ -18,9 +18,9 @@ anime-character-pipeline/
 │   ├── 02_head_body_hands.md         # 素体洗黑底、反美漫/反浓妆八项面部硬约束、Gate 1.5 原画叠图门控与手掌握持
 │   ├── 03_geometry_and_uv.md         # 三路几何分流、四边面边流算术、防镜像重叠 UV 八项硬断言
 │   ├── 04_ai_tex_and_npr_shaders.md  # 审美分层制造、双轨烘焙 (Emit/cQI)、Tier-Cel/Micro 着色与场景/水体
-│   ├── 05_hair_and_dynamics.md       # 薄面头发联动、发冠断色排查、Head/Spine 跨骨权重与 SpringBone
-│   └── 06_qa_handoff_and_film.md     # 跨会话接手首检、A/B/C 梯度停顿封版、全帧 BVH、MMD/VMD 与成片解码
-└── scripts/                          # 24 个只读探针、像素对齐/射线穿透诊断、硬门控审计与进度站同步脚本
+│   ├── 05_hair_and_dynamics.md       # 自包含六铁律薄发、末期“重力静置↔立绘飞发”双态解耦与三档物理 (SpringBone/代理笼/NeDO)
+│   └── 06_qa_handoff_and_film.md     # 跨会话接手首检、A/B/C 梯度停顿封版、物理完备性+全帧 BVH、MMD/VMD 与成片解码
+└── scripts/                          # 25 个只读探针、双态物理审计、像素对齐/射线穿透诊断、硬门控与进度站同步脚本
 ```
 
 ## 核心脚本
@@ -33,6 +33,7 @@ anime-character-pipeline/
 | `scripts/check_pixel_alignment.py` | 可选高阶 `Strict-PixelAlign` 像素对齐核验器：提取 Blender 纯几何可见结构线（外轮廓+遮挡深度跳变+法线折痕），执行独立锚点相似配准、轮廓蒙版 IoU 与多高度扫描线左右边界 `Δpx` 审计 |
 | `scripts/pixel_ray_probe.py` | 屏幕问题像素双面射线穿透探针：对渲染图指定像素 `(x, y)` 发射相机射线，按近→远输出命中的全部对象、三角面、材质槽、UV 坐标与贴图纹素采样值 |
 | `scripts/audit_obj_uv.py` | 零 Blender 依赖 OBJ 几何与原生分辨率 UV 八项硬断言审计 |
+| `scripts/audit_physics_readiness.py` | Gate 6 末期双态解耦与三档物理完备性审计：精准拦截“同层外飘长发半动半僵分裂绑定（`split_rigged_vs_rigid_long_hair`）”、“`REST` 静置态反重力 `>40°` 横飞硬化铁丝发”、漏绑飘带/长纱、裙骨节数不足、高模直接裸开 Cloth 炸面、动态骨+Cloth 双重拉扯，以及 `Cloth Proxy / NeDO` 代理网格非流形零面积碎面与未绑定 `Surface Deform` |
 | `scripts/scan_bvh_motion.py` | 全时间轴 BVH 相交扫描、已知连接父面对换面追踪、配饰间隙与网格/UV 哈希锁定 |
 | `scripts/check_render_grades.py` | 渲染 PNG 像素级核验（A/B/C 阶梯亮度差、白色暗部 HSV 饱和度、驱动 `Pixel Parity`） |
 | `scripts/outline_probe.py` / `eye_section.py` / `hand_views.py` | 裸头轮廓极值、眼部剖面与单手掌弓截面探针 |

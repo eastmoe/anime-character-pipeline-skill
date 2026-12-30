@@ -43,10 +43,19 @@
 
 ---
 
-## 三、 全帧动态安全门控（Gate 6 · 禁仅抽关键帧）
+## 三、 末期物理完备性门控与全帧动态碰撞安全门控（Gate 6 · 禁仅抽关键帧）
 
-关键姿势合格绝不代表过渡插值帧安全（实战中 13 个关键帧全过，全帧扫描却抓出 38–70 个过渡帧魔杖穿裙、底发互穿与腰饰悬空 21 mm）。
+在最后阶段（Gate 6）进入动作测试与导出前，必须先跑物理完备性审计（拦截“半头飞发焊死在 `Head` 骨劈叉”、“`REST` 静置态反重力横飞 60° 铁丝发”、“漏绑长丝带”及“高模直接裸开 Cloth 炸面”），再跑全帧 BVH 碰撞门控：
 
+0. **物理双态与三档求解完备性硬审计（`audit_physics_readiness.py`）**：
+   - 对终版工程运行 [audit_physics_readiness.py](../scripts/audit_physics_readiness.py)（若交付含 VRM 1.0 / Unity / UE 实机运行，额外加 `--strict-game` 强制检验重力静置包络 `rest_splay_deg ≤ 40°`、长飘带全覆盖与单顶点 `≤ 4` 骨骼权重）：
+     ```powershell
+     $env:CUDA_VISIBLE_DEVICES='-1'
+     & $Blender -b --factory-startup --disable-autoexec $Blend --python-exit-code 1 `
+       -P .agents/skills/anime-character-pipeline/scripts/audit_physics_readiness.py -- `
+       --strict --strict-game --out checks/physics_readiness.json
+     ```
+   - 确认 `hard_failures == []`：零同层长发“半动半僵”分裂绑定（`split_rigged_vs_rigid_long_hair`）、零反重力硬化静置飞发（展示飞散姿态已解耦存入 `01_Splash_Showcase` Action 或形态键）、零退化零长骨、零高模直接裸跑 Cloth 与双重驱动冲突。
 1. **全帧 BVH 相交 + 附着物离面悬空双检**：
    - 使用 [scan_bvh_motion.py](../scripts/scan_bvh_motion.py) 在 Blender 后台遍历**完整动作帧区间（如 1–253 帧）**的求值网格（自动跳过隐藏代理笼与描边反壳）：
      ```powershell
@@ -87,7 +96,7 @@
 ## 五、 终版总验收核销、真实持握姿态铁律与 HTML 进度站封版（禁止拿阶段门控或 T-Pose 悬浮武器冒充终验！）
 
 在宣布整个角色或返修项目最终完成前，必须执行终验闭环：
-1. **终版工程再次通过 `audit_anatomy_aesthetics.py --strict --commercial-audit` 全局终审（防后期炸绑定/删件，并对标商业二游品质！）**：
-   - 封版前必须对**最终交付给用户的那一份主 `.blend` 文件**重跑 `audit_anatomy_aesthetics.py --strict --commercial-audit`，100% 确认：① **必有部件清单（`part_inventory.json`）零删减**；② **子件零离群半空悬浮**（连额冠旁附属小星也必须有细金属桥或发卡底座真实连接，严禁孤立浮在发外）；③ **终版主展示母版必须赋予鲜活少女重心韵律（重心微落单腿、骨盆与胸廓微反向 S 倾角、双膝自然微内聚、还原立绘 `8°–12°` 灵动微歪头与旋腕阶梯握杖，严禁双腿笔直并拢站成僵硬木偶军姿！）**；④ 查看 `--commercial-audit` 输出的商业级进阶体检项（如硬饰是否存在未平滑的迪斯科方格折面、主裙/胸衣是否仍停留在无 `N/P` 数据图的单张 `D` 图、描边是否缺失固有色混染与顶点权重收尖）。
+1. **终版工程再次通过 `audit_anatomy_aesthetics.py --strict --commercial-audit` 与 `audit_physics_readiness.py --strict` 双重全局终审（防后期炸绑定/删件/半头僵发，并对标商业二游品质！）**：
+   - 封版前必须对**最终交付给用户的那一份主 `.blend` 文件**重跑 `audit_anatomy_aesthetics.py --strict --commercial-audit` 与 `audit_physics_readiness.py --strict`，100% 确认：① **必有部件清单（`part_inventory.json`）零删减**；② **子件零离群半空悬浮**（连额冠旁附属小星也必须有细金属桥或发卡底座真实连接，严禁孤立浮在发外）；③ **双态切换完备**：`01_Splash_Showcase` 展示姿态赋予鲜活少女重心韵律（重心微落单腿、骨盆与胸廓微反向 S 倾角、双膝自然微内聚、还原立绘 `8°–12°` 灵动微歪头、旋腕阶梯握杖与飘逸散开发姿，严禁双腿笔直并拢站成僵硬木偶军姿！），而切回 `REST` 静置母版时全套长发、飘带与多层蓬裙均自然顺重力垂坠且 100% 物理全覆盖零劈叉；④ 查看 `--commercial-audit` 输出的商业级进阶体检项（如硬饰是否存在未平滑的迪斯科方格折面、主裙/胸衣是否仍停留在无 `N/P` 数据图的单张 `D` 图、描边是否缺失固有色混染与顶点权重收尖）。
 2. **亲自逐张目检最终交付大图全视角（不只看正面！）**：出完终版六视图与特写拼图后，必须亲自读取图像核查**左侧（+X）、右侧（-X）、后斜 45° 与背面**是否出现正面被裁掉的悬浮残片、额冠被白发吞没、后发平切悬崖或袖环浮空。
 3. **逐条核销 `00_Acceptance/FINAL_ACCEPTANCE.md` 并刷新终版 `progress_hub/index.html`**：每一条在 Gate 00 冻结的终版目标都必须附上对应的终版实测图像或 JSON 报告路径，运行 `update_progress_site.py check-item` 与 `log` 归档完整证据链。

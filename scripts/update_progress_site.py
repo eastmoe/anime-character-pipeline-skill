@@ -28,7 +28,7 @@ DEFAULT_GATES: list[dict[str, str]] = [
     {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "GPU离线即停工、原生Emit/cQI正交烘焙、接缝校色与分区暗图"},
     {"id": "Gate4", "name": "Gate 4 · 薄发五向合入【Hard Stop】", "desc": "自包含六铁律防平切/防折纸/防过曝埋头饰、平滑法线、五向确认"},
     {"id": "Gate5", "name": "Gate 5 · 材质A/B/C选档【Hard Stop】", "desc": "Hybrid NPR-PBR能量守恒着色、A/B/C梯度选档与Pixel Parity封版"},
-    {"id": "Gate6", "name": "Gate 6 · 全帧终验与真实握姿成片", "desc": "全帧BVH+转眼防穿模、零删件零悬浮终审、真实持握六视图与核销"},
+    {"id": "Gate6", "name": "Gate 6 · 末期双态物理与全帧终验", "desc": "重力静置↔立绘飞发双态解耦、三档头发/衣裙物理(SpringBone/代理Cloth/NeDO)、全帧BVH与核销"},
 ]
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov"}
@@ -85,6 +85,7 @@ def render_final_acceptance_md(state: dict[str, Any]) -> str:
         f"| **体型比例与骨相基线** | `{meta['proportion']}` |",
         f"| **着色与微表面工艺档位** *(独立于头身比)* | `{meta['shader_tier']}` |",
         f"| **还原精度核验模式** *(默认比例神态 / 可选像素对齐)* | `{meta.get('alignment_mode', 'Standard-Proportion (默认比例与神态还原)')}` |",
+        f"| **末期头发/衣服物理与双态方案** *(Gate 6 统一处理)* | `{meta.get('physics_tier', 'Tier-Realtime (弹簧骨+碰撞体+Head→Spine防扫臂) + 重力静置/立绘飞发双态解耦')}` |",
         f"| **最终交付载体与运行环境** | `{meta['target_runtime']}` |",
         f"| **必有部件防删清单锁 (`part_inventory.json`)** | `{', '.join(state.get('required_parts') or []) or '待 Gate 0 冻结 (lock-parts)'}` |",
         f"| **核心参考立绘** | `{meta.get('master_ref') or '待登记'}` |",
@@ -428,6 +429,11 @@ def main() -> int:
         default="Standard-Proportion (默认比例与神态还原)",
         help="Alignment fidelity mode: default 'Standard-Proportion' or opt-in 'Strict-PixelAlign'",
     )
+    p_init.add_argument(
+        "--physics-tier",
+        default="Tier-Realtime (弹簧骨+碰撞体+Head→Spine防扫臂) + 重力静置/立绘飞发双态解耦",
+        help="Late-stage physics architecture: Tier-Realtime, Tier-ProxyCloth, and/or Tier-Neural (NeDO) with dual-state rest/showcase decoupling",
+    )
     p_init.add_argument("--target-runtime", required=True, help="Target delivery runtime/engine")
     p_init.add_argument("--master-ref", default="", help="Relative path to master reference image")
     p_init.add_argument("--tool", nargs="*", default=[], help="Local tool / MCP / alternative registry entries: CATEGORY=PATH_OR_ALT")
@@ -480,6 +486,7 @@ def main() -> int:
                 "proportion": args.proportion,
                 "shader_tier": args.shader_tier,
                 "alignment_mode": args.alignment_mode,
+                "physics_tier": args.physics_tier,
                 "target_runtime": args.target_runtime,
                 "master_ref": args.master_ref,
                 "created_at": ts,
