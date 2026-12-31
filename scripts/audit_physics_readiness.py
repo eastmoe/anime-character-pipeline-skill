@@ -1,6 +1,6 @@
 """Read-only Late-Stage Hair & Garment Physics Readiness & Dual-State Auditor (Blender headless).
 
-Audits four critical production physics dimensions at Gate 5.5 / Gate 6:
+Audits four critical production physics dimensions at Gate 6:
   1. Dual-State Hair Separation (Gravity-Settled Rest Master vs Splash Showcase Pose):
      - Detects long outer hair locks whose REST bind geometry is permanently frozen in an
        anti-gravity horizontal wind-blown splay (>40 deg sideways), which causes SpringBone,
@@ -36,6 +36,9 @@ from pathlib import Path
 from typing import Any
 
 import bpy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texture_contract import digest
 from mathutils import Vector
 
 CORE_HUMANOID_RE = re.compile(
@@ -461,6 +464,7 @@ def main() -> int:
     report = {
         "audit_signature": "anime-character-pipeline/physics-v2",
         "blend_file": bpy.data.filepath,
+        "blend_sha256": digest(bpy.data.filepath) if bpy.data.filepath else None,
         "character_height_m": round(char_height, 3),
         "actions_in_file": [a.name for a in bpy.data.actions],
         "dual_state_action_ready": has_multiple_actions,

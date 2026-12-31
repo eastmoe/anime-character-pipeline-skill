@@ -1,0 +1,91 @@
+"""Run with external Python (Pillow + NumPy): python tests/test_texture_pipeline.py <blender.exe>."""
+from pathlib import Path
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image
+
+BASE = Path(__file__).resolve().parents[1]
+S = BASE / "scripts"
+
+
+def exercise(root, blender):
+    def run(*cmd, fail=None):
+        result = subprocess.run(cmd, cwd=root, capture_output=True, encoding="utf-8", errors="replace",
+                                env=dict(os.environ, PYTHONUTF8="1", CUDA_VISIBLE_DEVICES="-1"))
+        output = result.stdout + result.stderr
+        if (result.returncode == 0) != (fail is None) or (fail and fail not in output):
+            raise AssertionError(output[-2500:])
+
+    def site(*args, **kwargs):
+        run(sys.executable, S / "update_progress_site.py", *args, **kwargs)
+
+    def log(gate, *args, **kwargs):
+        site("log", "--gate", gate, "--gate-status", "done", "--title", "test", *args, **kwargs)
+
+    def grade(*args, **kwargs):
+        run(sys.executable, S / "check_render_grades.py", "--strict", *args, **kwargs)
+
+    def audit(script, *args, **kwargs):
+        run(blender, "-b", "--factory-startup", "--disable-autoexec", "fixture.blend",
+            "--python-exit-code", "1", "-P", S / script, "--", "--strict", *args, **kwargs)
+
+    site("init", "--title", "Test", "--proportion", "test", "--shader-tier", "Tier-Micro (test)",
+         "--target-runtime", "Cycles", "--criteria", "test")
+    site("lock-parts", "--parts", "C01")
+    run(blender, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
+        "-P", BASE / "tests/texture_fixture.py", "--", root)
+    for gate in ("Gate3", "Gate4", "Gate5", "Gate6"):
+        audit("audit_texture_channels.py", "--gate", gate, "--manifest", "plan.json", "--out", gate+".json")
+    log("Gate3", "--texture", "Gate3.json", fail="Gate2 must be done")
+    log("Gate2")
+    log("Gate3", fail="Missing --texture")
+    log("Gate3", "--texture", "Gate4.json", fail="incomplete channel audit")
+    plan = root / "plan.json"
+    saved = plan.read_bytes()
+    plan.write_bytes(saved + b" ")
+    log("Gate3", "--texture", "Gate3.json", fail="Changed evidence")
+    plan.write_bytes(saved)
+    log("Gate3", "--texture", "Gate3.json")
+    log("Gate4", "--texture", "Gate4.json")
+    run(sys.executable, S / "render_texture_breakdown.py", "--blender", blender,
+        "--audit", "Gate5.json", "--dir", "layers")
+    # Test-only grade inputs from the fixture. Production grades are separate single-variable renders.
+    for src, dst in zip(("02", "04", "07"), ("A", "B", "C")):
+        shutil.copyfile(root / f"layers/{src}.png", root / f"{dst}.png")
+    grade("--grades", "A.png", "B.png", "C.png", "--min-step", "15", "--out", "grades.json")
+    grade("--parity", "C.png", "layers/07.png", "--out", "parity.json")
+    with Image.open(root / "C.png") as img:
+        img.putalpha(0)
+        img.save(root / "bad.png")
+    grade("--parity", "C.png", "bad.png", fail="parity_max_diff")
+    shutil.copyfile(root / "C.png", root / "unrelated.png")
+    grade("--parity", "C.png", "unrelated.png", "--out", "unrelated.json")
+    args = ["--texture", "Gate5.json", "--breakdown", "layers/breakdown.json", "--grades", "grades.json"]
+    log("Gate5", *args, "--parity", "unrelated.json", fail="final driven")
+    log("Gate5", *args, "--parity", "parity.json")
+    audit("audit_anatomy_aesthetics.py", "--commercial-audit", "--allow-no-nails",
+          "--min-cycles-samples", "2", "--out", "anat.json")
+    audit("audit_physics_readiness.py", "--out", "phys.json")
+    final = ["--texture", "Gate6.json", "--anatomy", "anat.json", "--physics", "phys.json"]
+    log("Gate6", *final, fail="Unverified acceptance")
+    site("check-item", "--index", "1", "--status", "pass", "--evidence", "layers/board.png")
+    image = root / "layers/01.png"
+    before = image.read_bytes()
+    image.write_bytes(before + b"changed")
+    log("Gate6", *final, fail="Changed evidence")
+    image.write_bytes(before)
+    log("Gate6", *final)
+    log("Gate4", "--texture", "Gate4.json")
+    state = json.loads((root / "00_Acceptance/project_state.json").read_text(encoding="utf-8"))
+    assert [g["status"] for g in state["gates"][-2:]] == ["pending", "pending"]
+    print("PASS: texture contracts, activity, rendering, grades, evidence and rollback")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        exercise(Path(directory), sys.argv[1])

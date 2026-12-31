@@ -19,6 +19,8 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texture_contract import record
 
 
 def crop_roi(rgb: np.ndarray, roi_spec: str) -> np.ndarray:
@@ -91,9 +93,19 @@ def main() -> int:
         raise SystemExit("Specify at least one of --grades, --white-check, or --parity")
 
     violations: list[str] = []
-    report: dict[str, Any] = {}
+    report: dict[str, Any] = {"audit_signature": "anime-character-pipeline/grades-v1"}
+    for key in ("grades", "white_check", "parity"):
+        paths = getattr(args, key)
+        if paths:
+            report[key + "_files"] = [record(p) for p in paths]
 
     if args.grades:
+        sizes = set()
+        for image in args.grades:
+            with Image.open(image) as frame:
+                sizes.add(frame.size)
+        if len(sizes) != 1:
+            raise SystemExit("Grade images have different dimensions")
         if len(args.grades) < 2:
             raise SystemExit("--grades requires at least 2 images")
         fg_mask: np.ndarray | None = None
@@ -118,7 +130,7 @@ def main() -> int:
         for idx, st in enumerate(steps):
             if st < args.min_step:
                 violations.append(f"grade_step_{idx}_too_small({st}<{args.min_step})")
-        report["grades"] = {"roi": args.roi, "lumas": lumas, "steps": steps, "monotonic": monotonic, "samples": rows}
+        report["grades"] = {"roi": args.roi, "min_step": args.min_step, "lumas": lumas, "steps": steps, "monotonic": monotonic, "samples": rows}
 
     if args.white_check:
         w_rows = [sample_stats(p.resolve(), args.roi, None) for p in args.white_check]
@@ -137,16 +149,17 @@ def main() -> int:
             violations.append(f"parity_shape_mismatch({a.shape}!={b.shape})")
             report["parity"] = {"shape_a": list(a.shape), "shape_b": list(b.shape)}
         else:
-            diff = np.abs(a[:, :, :3] - b[:, :, :3])
+            diff = np.abs(a - b)
             max_d = int(diff.max())
-            mean_d = round(float(diff.mean()), 5)
+            mean_d = round(float(diff[:, :, :3].mean()), 5)
             changed_px = int((diff.max(axis=2) > args.max_diff).sum())
             if max_d > args.max_diff:
                 violations.append(f"parity_max_diff({max_d}>{args.max_diff})")
             report["parity"] = {
                 "ref": str(ref_p),
                 "test": str(tst_p),
-                "max_rgb_diff": max_d,
+                "max_rgb_diff": int(diff[:, :, :3].max()),
+                "max_rgba_diff": max_d,
                 "mean_rgb_diff": mean_d,
                 "changed_pixels": changed_px,
             }

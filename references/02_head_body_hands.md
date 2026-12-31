@@ -72,7 +72,7 @@
 1. **先过无发裸头五角度结构检查（0° / ±45° / ±90°）**：
    - 核对侧脸额→眉鼻转折→小巧鼻尖→唇→颏尖剪影自洽；45° 斜面偏宽时用 [outline_probe.py](../scripts/outline_probe.py) 定位后颌支撑边局部内收（防自动极值换点假位移）；用 [eye_section.py](../scripts/eye_section.py) 与极端表情测试提前消除外眼角漏眼白和 `U/O` 口型下牙穿下巴；微缩内收耳廓并配 `Concha_AO` 暖暗部。
 2. **Gate 1.5 · 正面五官立绘叠图与神态还原门控（Hard Stop · 未过禁往下走！）**：
-   - **切忌只看无贴图灰模就放行头部！** 在批量做全身复杂服装贴图与物理前，必须先给头部赋予五官贴图、平净面部着色与前发粗稿，用与原立绘一致的正面长焦/正交相机渲染头部特写，运行 [check_face_likeness.py](../scripts/check_face_likeness.py) 生成三联核验展板：
+   - **切忌只看无贴图灰模就放行头部！** 按 [07](07_texture_production.md) 先过五官、目影与眼神光，SDF 和表情分区定稿留到 Gate 3。 在批量做全身复杂服装贴图与物理前，必须先给头部赋予五官贴图、平净面部着色与前发粗稿，用与原立绘一致的正面长焦/正交相机渲染头部特写，运行 [check_face_likeness.py](../scripts/check_face_likeness.py) 生成三联核验展板：
      ```powershell
      & .venv-step5\Scripts\python.exe .agents/skills/anime-character-pipeline/scripts/check_face_likeness.py `
        --ref-crop 02_Body_Measurements_VRoid/ref_face_crop.png `

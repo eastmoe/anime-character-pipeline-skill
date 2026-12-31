@@ -32,6 +32,10 @@ from pathlib import Path
 from typing import Any
 
 import bpy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texture_graph import surface, data_image
+from texture_contract import digest
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -154,7 +158,7 @@ def audit_uv_vertex_color_and_poly_budget(
                     continue
                 if any(skip in mat.name.lower() for skip in ("ink", "outline", "line", "shadow")):
                     continue
-                nodes = [n for n in mat.node_tree.nodes if not n.mute]
+                nodes = [sock.node for sock, _ in surface(mat.node_tree, bpy.context.scene)]
                 has_tex_image = any(n.type == "TEX_IMAGE" and getattr(n, "image", None) is not None for n in nodes)
                 uses_vcol = any(
                     n.type == "VERTEX_COLOR"
@@ -197,10 +201,10 @@ def audit_hair_garment_and_attachment_integrity(
     meshes: list[bpy.types.Object],
     required_parts: list[str],
     max_float_gap_m: float = 0.045,
-    max_skirt_flare_deg: float = 43.0,
+    max_skirt_flare_deg: float = 42.0,
 ) -> dict[str, Any]:
     """Catch mid-skull cliff hair, raw unsmoothed origami hair strips, AddShader white-blob hair,
-    >43-deg flying-saucer skirts, detached mid-air subparts (>45mm), and deleted canonical parts.
+    >42-deg flying-saucer skirts, detached mid-air subparts (>45mm), and deleted canonical parts.
     """
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -256,7 +260,7 @@ def audit_hair_garment_and_attachment_integrity(
         for slot in o.material_slots:
             mat = slot.material
             if mat and mat.node_tree and not any(s in mat.name.lower() for s in ("ink", "outline", "line")):
-                active_types = {n.type for n in mat.node_tree.nodes if not n.mute}
+                active_types = {sock.node.type for sock, _ in surface(mat.node_tree, scene)}
                 if "ADD_SHADER" in active_types and "EMISSION" in active_types:
                     add_shader_hair_mats.add(mat.name)
 
@@ -419,8 +423,9 @@ def inspect_render_and_skin_shaders(scene: bpy.types.Scene, meshes: list[bpy.typ
 
     low_sample_clay_risk = bool(engine == "CYCLES" and cycles_samples is not None and cycles_samples < 32)
 
-    used_mats: set[bpy.types.Material] = {
-        slot.material for obj in meshes for slot in obj.material_slots if slot.material is not None
+    used_mats = {
+        obj.material_slots[i].material for obj in meshes for i in {p.material_index for p in obj.data.polygons}
+        if i < len(obj.material_slots) and obj.material_slots[i].material is not None
     }
     raw_pbr_skin_mats: list[str] = []
     stylized_skin_mats: list[str] = []
@@ -435,27 +440,17 @@ def inspect_render_and_skin_shaders(scene: bpy.types.Scene, meshes: list[bpy.typ
         if tree is None:
             raw_pbr_skin_mats.append(mat.name)
             continue
-        node_types = {n.type for n in tree.nodes if not n.mute}
-        has_npr_ramp_or_emit = bool(
-            node_types & {"SHADER_TO_RGB", "VALTORGB", "EMISSION", "GROUP"}
+        active = list(surface(tree, scene))
+        node_types = {sock.node.type for sock, _ in active}
+        # A disconnected node or an arbitrary group name cannot protect a raw skin shader.
+        has_toon = bool(node_types & {"SHADER_TO_RGB", "VALTORGB", "EMISSION"}) or any(
+            sock.node.type == "REROUTE" and sock.node.label in {"TX.left", "TX.right", "TX.ramp"}
+            for sock, _ in active
+        ) or any(
+            tag in group.node_tree.name.lower()
+            for _, parents in active for group in parents for tag in ("mtoon", "npr", "toon", "anime")
         )
-        # Check if Principled BSDF is the primary surface shader with high diffuse roughness & zero/tiny emission (<0.25)
-        principled = [n for n in tree.nodes if n.type == "BSDF_PRINCIPLED" and not n.mute]
-        is_pure_pbr_clay = False
-        if principled and "SHADER_TO_RGB" not in node_types:
-            p = principled[0]
-            em_str = 0.0
-            if "Emission Strength" in p.inputs and not p.inputs["Emission Strength"].is_linked:
-                em_str = float(p.inputs["Emission Strength"].default_value)
-            # If a Principled BSDF drives skin directly in Cycles without strong unlit/toon emission (>0.35) or MToon group
-            has_mtoon_or_npr_group = any(
-                n.type == "GROUP" and n.node_tree and any(tag in n.node_tree.name.lower() for tag in ("mtoon", "npr", "toon", "anime", "skin"))
-                for n in tree.nodes
-            )
-            if not has_mtoon_or_npr_group and "EMISSION" not in node_types and em_str < 0.35:
-                is_pure_pbr_clay = True
-
-        if is_pure_pbr_clay or not has_npr_ramp_or_emit:
+        if not has_toon:
             raw_pbr_skin_mats.append(mat.name)
         else:
             stylized_skin_mats.append(mat.name)
@@ -470,7 +465,7 @@ def inspect_render_and_skin_shaders(scene: bpy.types.Scene, meshes: list[bpy.typ
     }
 
 
-def inspect_commercial_game_gaps(meshes: list[bpy.types.Object]) -> dict[str, Any]:
+def inspect_commercial_game_gaps(meshes: list[bpy.types.Object], check_micro=True) -> dict[str, Any]:
     """Diagnose commercial anime game quality gaps (Genshin / NTE / WuWa / Nyxie benchmark):
     1. Flat-shaded faceted meshes ('disco-ball bell / crumpled foil ornament' where polygons lack smooth shading).
     2. Main garments relying on a single sRGB albedo texture without Normal/Roughness/ID/MatCap data channels.
@@ -499,12 +494,17 @@ def inspect_commercial_game_gaps(meshes: list[bpy.types.Object]) -> dict[str, An
 
         low = obj.name.lower()
         is_main_garment = any(k in low for k in ("c01", "c02", "c03", "bodice", "skirt", "dress", "coat", "jacket", "corset"))
-        for slot in obj.material_slots:
+        used = {p.material_index for p in mesh.polygons}
+        for index, slot in enumerate(obj.material_slots):
+            if index not in used:
+                continue
             mat = slot.material
             if mat is None or mat.node_tree is None:
+                if is_main_garment and check_micro:
+                    single_d_only_garments.append(f"{obj.name}:empty_{index}")
                 continue
             mlow = mat.name.lower()
-            nodes = [n for n in mat.node_tree.nodes if not n.mute]
+            nodes = [sock.node for sock, _ in surface(mat.node_tree, bpy.context.scene)]
             tex_nodes = [n for n in nodes if n.type == "TEX_IMAGE" and getattr(n, "image", None) is not None]
 
             if any(k in mlow for k in ("ink", "outline")):
@@ -512,15 +512,10 @@ def inspect_commercial_game_gaps(meshes: list[bpy.types.Object]) -> dict[str, An
                     untinted_outline_mats.add(mat.name)
                 continue
 
-            if is_main_garment:
-                has_noncolor_or_normal = any(
-                    n.type in {"NORMAL_MAP", "BUMP"}
-                    for n in nodes
-                ) or any(
-                    getattr(n.image.colorspace_settings, "name", "") not in {"sRGB", ""}
-                    for n in tex_nodes
-                )
-                if not has_noncolor_or_normal:
+            if is_main_garment and check_micro:
+                # Diagnostic only. Gate 3+ proves each role separately.
+                has_color = any(n.image.colorspace_settings.name == "sRGB" for n in tex_nodes)
+                if not has_color or not any(data_image(n) for n in tex_nodes):
                     single_d_only_garments.append(f"{obj.name}:{mat.name}")
 
     return {
@@ -951,7 +946,7 @@ def main() -> int:
         help="Canonical part tokens/prefixes that must exist in visible meshes (merged with 00_Acceptance/part_inventory.json)",
     )
     parser.add_argument("--max-float-gap-mm", type=float, default=45.0, help="Max allowed gap (mm) before a mesh is flagged as floating in mid-air")
-    parser.add_argument("--max-skirt-flare-deg", type=float, default=43.0, help="Max allowed outer skirt flare half-angle in degrees")
+    parser.add_argument("--max-skirt-flare-deg", type=float, default=42.0, help="Max allowed outer skirt flare half-angle in degrees")
     parser.add_argument(
         "--commercial-audit",
         action="store_true",
@@ -964,12 +959,18 @@ def main() -> int:
     )
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 if any anatomy or clay-look violation is found")
     parser.add_argument("--out", "--output", dest="out", type=Path, help="Optional JSON report path")
+    parser.add_argument("--gate", choices=["Gate1", "Gate1.5", "Gate2", "Gate3", "Gate4", "Gate5", "Gate6"], default="Gate6")
+    parser.add_argument("--shader-tier", choices=["Tier-Cel", "Tier-Micro"], default="Tier-Micro")
     args = parser.parse_args(argv)
 
     scene = bpy.context.scene
     meshes = [o for o in scene.objects if is_visible_mesh(o)]
 
     auto_parts = discover_part_inventory(bpy.data.filepath)
+    if auto_parts and args.gate in ("Gate1", "Gate1.5", "Gate2", "Gate3"):
+        if not any(token.strip() for token in args.require_parts):
+            parser.error("Use --require-parts for components due at this stage")
+        auto_parts = []
     req_parts = sorted({*(p.strip() for p in args.require_parts if p.strip()), *auto_parts})
 
     fake_heads = detect_latlong_gaussian_fake_head(meshes)
@@ -985,7 +986,8 @@ def main() -> int:
     )
     shader_info = inspect_render_and_skin_shaders(scene, meshes)
     bust_visor_info = audit_proportion_bust_and_visor_gap(meshes, bpy.data.filepath)
-    commercial_gaps = inspect_commercial_game_gaps(meshes) if (args.commercial_audit or args.strict_commercial) else None
+    check_micro = args.shader_tier == "Tier-Micro" and args.gate not in ("Gate1", "Gate1.5", "Gate2")
+    commercial_gaps = inspect_commercial_game_gaps(meshes, check_micro) if (args.commercial_audit or args.strict_commercial) else None
 
     violations: list[str] = []
     if fake_heads:
@@ -1020,7 +1022,7 @@ def main() -> int:
 
     n_strands = integrity_info["outer_hair_strand_count"]
     n_unsmoothed = len(integrity_info["unsmoothed_raw_hair_strands"])
-    if n_strands >= 3 and n_unsmoothed > (n_strands // 2):
+    if n_unsmoothed:
         violations.append(
             f"unsmoothed_raw_polygon_hair_without_normal_proxy_or_subsurf({n_unsmoothed}/{n_strands}:{integrity_info['unsmoothed_raw_hair_strands'][:6]})"
         )
@@ -1084,6 +1086,8 @@ def main() -> int:
     report = {
         "audit_signature": "anime-character-pipeline/anatomy-v2",
         "blend": bpy.data.filepath,
+        "blend_sha256": digest(bpy.data.filepath) if bpy.data.filepath else None,
+        "gate": args.gate, "tier": args.shader_tier, "required_parts": req_parts,
         "visible_mesh_count": len(meshes),
         "max_evaluated_triangles_budget": args.max_tris,
         "latlong_gaussian_fake_heads": fake_heads,
@@ -1104,7 +1108,7 @@ def main() -> int:
         args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print(f"[{'PASS' if report['ok'] else 'FAIL'}] {json.dumps(report, ensure_ascii=False)}", flush=True)
-    if args.strict and not report["ok"]:
+    if (args.strict or args.strict_commercial) and not report["ok"]:
         return 1
     return 0
 

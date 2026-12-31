@@ -19,15 +19,18 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texture_evidence import validate
+
 DEFAULT_GATES: list[dict[str, str]] = [
     {"id": "Gate00", "name": "Gate 00 · 深度访谈与契约【Hard Stop】", "desc": "不限题量零超时访谈、比例×着色×精度轴、工具链与终版契约冻结"},
     {"id": "Gate0", "name": "Gate 0 · 拆件与防删清单锁", "desc": "正背姿态对齐、结构拓扑核对表、lock-parts 冻结必有部件清单"},
     {"id": "Gate1", "name": "Gate 1 · 素体与连续手足解剖", "desc": "成熟素体洗黑底、五官关节闭合环线、连续掌指+指甲与踝足+趾甲"},
     {"id": "Gate1.5", "name": "Gate 1.5 · 脸/线框/手/踝停顿【Hard Stop】", "desc": "红青叠图+白模真线框+含甲旋腕握杖+连续踝骨特写，用户拍板"},
     {"id": "Gate2", "name": "Gate 2 · 衣装白模与棋盘格【Hard Stop】", "desc": "百万面修改器解耦、禁飞碟裙、UV八项断言+白模线框/棋盘格确认"},
-    {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "GPU离线即停工、原生Emit/cQI正交烘焙、接缝校色与分区暗图"},
-    {"id": "Gate4", "name": "Gate 4 · 薄发五向合入【Hard Stop】", "desc": "自包含六铁律防平切/防折纸/防过曝埋头饰、平滑法线、五向确认"},
-    {"id": "Gate5", "name": "Gate 5 · 材质A/B/C选档【Hard Stop】", "desc": "Hybrid NPR-PBR能量守恒着色、A/B/C梯度选档与Pixel Parity封版"},
+    {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "GPU离线即停工、原生Emit/cQI正交烘焙、接缝校色、衣装与脸眼逐通道实接"},
+    {"id": "Gate4", "name": "Gate 4 · 薄发五向合入【Hard Stop】", "desc": "自包含六铁律防平切/防折纸/防过曝埋头饰、HN/HM 与发束遮罩、五向确认"},
+    {"id": "Gate5", "name": "Gate 5 · 材质A/B/C选档【Hard Stop】", "desc": "逐通道复核与七阶段展板、A/B/C梯度选档与Pixel Parity封版"},
     {"id": "Gate6", "name": "Gate 6 · 末期双态物理与全帧终验", "desc": "重力静置↔立绘飞发双态解耦、三档头发/衣裙物理(SpringBone/代理Cloth/NeDO)、全帧BVH与核销"},
 ]
 
@@ -457,11 +460,8 @@ def main() -> int:
     p_log.add_argument("--metric", nargs="*", default=[], help="Key=Value metrics (e.g. UV重叠=0 帧相交=0)")
     p_log.add_argument("--media", nargs="*", default=[], help="Label=RelPath or RelPath images/videos to showcase")
     p_log.add_argument("--file", nargs="*", default=[], help="Label=RelPath deliverable files/reports")
-    p_log.add_argument(
-        "--allow-unverified-gate6",
-        action="store_true",
-        help="Emergency override only: allow marking Gate6 done without passing official signed audit JSON reports",
-    )
+    for name in ("texture", "breakdown", "grades", "parity", "anatomy", "physics"):
+        p_log.add_argument("--" + name, help=f"Project-relative {name} report JSON for stage completion")
 
     p_chk = sub.add_parser("check-item", help="Update a Final Acceptance Contract item status and evidence")
     p_chk.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
@@ -556,35 +556,26 @@ def main() -> int:
         return 0
 
     if args.cmd == "log":
-        if args.gate.lower() == "gate6" and args.gate_status == "done" and not args.allow_unverified_gate6:
-            anat_ok = False
-            phys_ok = False
-            for jf in project_dir.rglob("*.json"):
-                if ".agents" in jf.parts or ".venv" in jf.parts or "node_modules" in jf.parts:
-                    continue
-                try:
-                    jdata = json.loads(jf.read_text(encoding="utf-8-sig"))
-                except Exception:
-                    continue
-                if not isinstance(jdata, dict):
-                    continue
-                sig = jdata.get("audit_signature", "")
-                if sig == "anime-character-pipeline/anatomy-v2" and jdata.get("ok") is True:
-                    anat_ok = True
-                elif sig == "anime-character-pipeline/physics-v2" and jdata.get("status") in ("PASS", "WARN"):
-                    phys_ok = True
-            if not (anat_ok and phys_ok):
-                raise SystemExit(
-                    f"[BLOCKED: GATE 6 OFFICIAL AUDIT VERIFICATION FAILED] Cannot mark Gate6 as 'done'! "
-                    f"Found passing official anatomy audit={anat_ok}, passing official physics audit={phys_ok}. "
-                    f"You MUST actually run the official skill scripts 'scripts/audit_anatomy_aesthetics.py --strict --out checks/anatomy_audit.json' "
-                    f"and 'scripts/audit_physics_readiness.py --strict --out checks/physics_audit.json' and fix all violations before completing Gate 6 "
-                    f"(writing a custom dummy audit script is strictly forbidden!)."
-                )
+        known = {g["id"].lower(): g["id"] for g in state["gates"]}
+        if args.gate.lower() not in known:
+            raise SystemExit(f"Unknown gate: {args.gate}")
+        args.gate = known[args.gate.lower()]
+        if args.gate_status == "done" and args.gate in {"Gate3", "Gate4", "Gate5", "Gate6"}:
+            try:
+                files, media = validate(project_dir, state, args)
+            except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
+                raise SystemExit(f"[BLOCKED: {args.gate}] {exc}")
+            args.file.extend(files)
+            args.media.extend(media)
         if args.gate_status:
             for g in state["gates"]:
                 if g["id"].lower() == args.gate.lower():
                     g["status"] = args.gate_status
+                    if args.gate in {"Gate2", "Gate3", "Gate4", "Gate5"}:
+                        for later in state["gates"][state["gates"].index(g)+1:]:
+                            state.get("texture_approvals", {}).pop(later["id"], None)
+                            if later["status"] == "done":
+                                later["status"] = "pending"
                     break
         state["logs"].append(
             {
@@ -614,6 +605,11 @@ def main() -> int:
             target = hits[0]
         else:
             raise SystemExit("Provide --index or --match")
+        if args.status != "pass" or (args.evidence and args.evidence != target.get("evidence")):
+            for gate in state["gates"]:
+                if gate["id"] == "Gate6" and gate["status"] == "done":
+                    gate["status"] = "pending"
+                    state.get("texture_approvals", {}).pop("Gate6", None)
         target["status"] = args.status
         if args.evidence:
             target["evidence"] = args.evidence
