@@ -38,7 +38,8 @@ from typing import Any
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from texture_contract import digest
+from texture_contract import digest, read
+from part_roles import inventory_path, role
 from mathutils import Vector
 
 CORE_HUMANOID_RE = re.compile(
@@ -53,7 +54,6 @@ RIGID_PROP_BONE_RE = re.compile(
     re.IGNORECASE,
 )
 
-HAIR_NAME_RE = re.compile(r"(^hair\b|\bhair\b|^h0[1-9]\b|发|刘海|鬓|呆毛|ahoge)", re.IGNORECASE)
 HAIR_SKIP_SHORT_RE = re.compile(
     r"(scalp|cap|lining|underlay|crown\s*lining|base|ahoge|呆毛|brow|lash|shadow|outline|ink)",
     re.IGNORECASE,
@@ -66,7 +66,6 @@ RIBBON_RIGID_PART_RE = re.compile(
     r"(knot|bow_center|pin|clip|star|ring|buckle|gem|滚边|小滚边|结心|底座|卡扣)",
     re.IGNORECASE,
 )
-SKIRT_NAME_RE = re.compile(r"(skirt|petticoat|^c02\b|^c03\b|裙|衬裙|荷叶裙)", re.IGNORECASE)
 PROXY_NAME_RE = re.compile(
     r"(proxy|cage|collider|envelope|normal_cage|fit\s*•|backup|zz_|shadow|floor|backdrop|horizon)",
     re.IGNORECASE,
@@ -152,6 +151,8 @@ def has_proxy_physics_driver(obj: bpy.types.Object) -> bool:
 
 def main() -> int:
     args = parse_args()
+    lock = inventory_path(bpy.data.filepath)
+    roles = read(lock).get("plan", {}).get("roles", {}) if lock else {}
     hard_failures: list[str] = []
     warnings: list[str] = []
 
@@ -177,9 +178,8 @@ def main() -> int:
     splayed_rest_hair: list[dict[str, Any]] = []
 
     for obj in sorted(vis_meshes, key=lambda x: x.name):
-        col_names = " ".join(c.name for c in obj.users_collection)
-        is_hair = bool(HAIR_NAME_RE.search(obj.name) or HAIR_NAME_RE.search(col_names))
-        if not is_hair or HAIR_SKIP_SHORT_RE.search(obj.name):
+        if role(obj, roles) not in {"hair", "hair_back", "bangs"} or (
+                obj.name not in roles and HAIR_SKIP_SHORT_RE.search(obj.name)):
             continue
         pts = mesh_world_rest_vertices(obj)
         if len(pts) < 12:
@@ -276,7 +276,8 @@ def main() -> int:
     skirt_records: list[dict[str, Any]] = []
 
     for obj in sorted(vis_meshes, key=lambda x: x.name):
-        if RIBBON_NAME_RE.search(obj.name) and not RIBBON_RIGID_PART_RE.search(obj.name):
+        if (roles.get(obj.name) == "ribbon" or (obj.name not in roles and RIBBON_NAME_RE.search(obj.name)
+                                                and not RIBBON_RIGID_PART_RE.search(obj.name))):
             pts = mesh_world_rest_vertices(obj)
             zs = [p.z for p in pts]
             xs = [p.x for p in pts]
@@ -290,7 +291,7 @@ def main() -> int:
                 else:
                     rigid_ribbons.append(f"{obj.name}(span={diag:.2f}m)")
 
-        if SKIRT_NAME_RE.search(obj.name):
+        if role(obj, roles) == "skirt":
             pts = mesh_world_rest_vertices(obj)
             zs = [p.z for p in pts]
             drop = max(zs) - min(zs)
@@ -462,7 +463,8 @@ def main() -> int:
                 )
 
     report = {
-        "audit_signature": "anime-character-pipeline/physics-v2",
+        "audit_signature": "anime-character-pipeline/physics-v3",
+        "inventory_sha256": digest(lock) if lock else None,
         "blend_file": bpy.data.filepath,
         "blend_sha256": digest(bpy.data.filepath) if bpy.data.filepath else None,
         "character_height_m": round(char_height, 3),

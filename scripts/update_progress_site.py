@@ -21,6 +21,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from texture_evidence import validate
+from face_evidence import EARLY, profile, validate_portrait
 from detail_contract import (INVENTORY, STAGES, check_criterion, image_info, load_lock, local, read_unique,
                              require, validate_detail, validate_plan)
 from texture_contract import digest, verify
@@ -29,7 +30,7 @@ DEFAULT_GATES: list[dict[str, str]] = [
     {"id": "Gate00", "name": "Gate 00 · 深度访谈与契约【Hard Stop】", "desc": "不限题量零超时访谈、比例×着色×精度轴、工具链与终版契约冻结"},
     {"id": "Gate0", "name": "Gate 0 · 拆件与防删清单锁", "desc": "正背姿态对齐、结构拓扑核对表、lock-parts 冻结必有部件清单"},
     {"id": "Gate1", "name": "Gate 1 · 素体与连续手足解剖", "desc": "成熟素体洗黑底、五官关节闭合环线、连续掌指+指甲与踝足+趾甲"},
-    {"id": "Gate1.5", "name": "Gate 1.5 · 脸/线框/手/踝停顿【Hard Stop】", "desc": "红青叠图+白模真线框+含甲旋腕握杖+连续踝骨特写，用户拍板"},
+    {"id": "Gate1.5", "name": "Gate 1.5 · 脸/线框/手/踝停顿【Hard Stop】", "desc": "红青叠图+白模真线框+掌指与甲床+连续踝骨特写，用户拍板"},
     {"id": "Gate2", "name": "Gate 2 · 衣装白模与棋盘格【Hard Stop】", "desc": "百万面修改器解耦、禁飞碟裙、UV八项断言+白模线框/棋盘格确认"},
     {"id": "Gate3", "name": "Gate 3 · 双轨贴图烘焙", "desc": "GPU离线即停工、原生Emit/cQI正交烘焙、接缝校色、衣装与脸眼逐通道实接"},
     {"id": "Gate4", "name": "Gate 4 · 薄发五向合入【Hard Stop】", "desc": "自包含六铁律防平切/防折纸/防过曝埋头饰、HN/HM 与发束遮罩、五向确认"},
@@ -426,7 +427,7 @@ def reopen(state, gate, include=True):
     gates = state["gates"]
     start = next(i for i, g in enumerate(gates) if g["id"] == gate)
     for g in gates[start + (0 if include else 1):]:
-        for key in ("texture_approvals", "detail_approvals"):
+        for key in ("texture_approvals", "detail_approvals", "portrait_approvals"):
             state.get(key, {}).pop(g["id"], None)
         if g["status"] == "done":
             g["status"] = "pending"
@@ -444,6 +445,10 @@ def complete(project, state, args):
     prior = state["gates"][ids.index(gate)-1]
     require(prior["status"] == "done", prior["id"] + " must be done first")
     plan = load_lock(project, state)
+    for earlier in EARLY:
+        if ids.index(earlier) >= ids.index(gate):
+            break
+        verify_portrait(state, earlier)
     for earlier in STAGES:
         if ids.index(earlier) >= ids.index(gate):
             break
@@ -457,11 +462,20 @@ def complete(project, state, args):
         files, media = validate(project, state, args)
         args.file.extend(files)
         args.media.extend(media)
+    if gate in (*EARLY, "Gate6"):
+        validate_portrait(project, state, args, plan)
     if gate in STAGES:
         args.file.extend(validate_detail(project, state, args, plan))
     if gate == "Gate6":
         for item in plan["items"]:
             state["criteria"][item["criterion"]-1]["detail_verified"] = True
+
+
+def verify_portrait(state, gate):
+    entries = state.get("portrait_approvals", {}).get(gate, {}).get("files")
+    require(entries, f"Revalidate {gate} portrait evidence")
+    for entry in entries:
+        verify(entry)
 
 
 def recheck_on_build(project, state):
@@ -473,6 +487,8 @@ def recheck_on_build(project, state):
         try:
             if gate == "Gate0":
                 load_lock(project, state)
+            if gate in (*EARLY, "Gate6"):
+                verify_portrait(state, gate)
             for entry in state.get("detail_approvals", {}).get(gate, []):
                 verify(entry)
             texture = state.get("texture_approvals", {}).get(gate, {})
@@ -491,7 +507,7 @@ def main() -> int:
     p_init = sub.add_parser("init", help="Freeze Final Acceptance Contract and initialize HTML Progress Hub")
     p_init.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
     p_init.add_argument("--title", required=True, help="Project display title")
-    p_init.add_argument("--proportion", required=True, help="Body proportion baseline (e.g. '4.4头身轻萝莉')")
+    p_init.add_argument("--proportion", required=True, help="Body proportion baseline (e.g. 'reference head-to-height ratio')")
     p_init.add_argument("--shader-tier", required=True, help="Orthogonal shading tier ('Tier-Cel' or 'Tier-Micro')")
     p_init.add_argument(
         "--alignment-mode",
@@ -529,7 +545,7 @@ def main() -> int:
     p_log.add_argument("--metric", nargs="*", default=[], help="Key=Value metrics (e.g. UV重叠=0 帧相交=0)")
     p_log.add_argument("--media", nargs="*", default=[], help="Label=RelPath or RelPath images/videos to showcase")
     p_log.add_argument("--file", nargs="*", default=[], help="Label=RelPath deliverable files/reports")
-    for name in ("texture", "breakdown", "grades", "parity", "anatomy", "physics", "details", "review"):
+    for name in ("texture", "breakdown", "grades", "parity", "anatomy", "physics", "details", "review", "face", "wire", "hand", "ankle"):
         p_log.add_argument("--" + name, help=f"Project-relative {name} report JSON for stage completion")
 
     p_chk = sub.add_parser("check-item", help="Update a Final Acceptance Contract item status and evidence")
@@ -622,6 +638,7 @@ def main() -> int:
             image_info(ref)
             plan = read_unique(local(project_dir, args.details))
             items = validate_plan(plan, tokens, len(state["criteria"]))
+            portrait, _ = profile(project_dir, plan)
             inv_path = project_dir / INVENTORY
             if inv_path.exists():
                 require(args.reason and args.reason.strip(), "Changing a lock requires --reason")
@@ -629,7 +646,7 @@ def main() -> int:
                 if not backup.exists():
                     backup.write_bytes(inv_path.read_bytes())
             frozen = dict(locked_at=now_iso(), required_parts=tokens, plan=plan,
-                          reference_sha256=digest(ref), reason=args.reason)
+                          reference_sha256=digest(ref), face_sha256=digest(portrait), reason=args.reason)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise SystemExit(f"[BLOCKED: lock-parts] {exc}")
         reopen(state, "Gate0")

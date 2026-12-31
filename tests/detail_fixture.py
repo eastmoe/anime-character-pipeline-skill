@@ -79,7 +79,8 @@ check("Missing or hidden")
 b["object"] = bead.name
 bpy.ops.mesh.primitive_cube_add(size=1.4, location=(2, 0, 2))
 block = bpy.context.object
-check("visible 0/")
+blocked = check("visible 0/")[1]
+assert blocked["blockers"][0]["object"] == block.name and blocked["blockers"][0]["hits"] > 0
 block.location.x = 2.65
 rows = check()
 assert 0 < rows[1]["visible"] < rows[1]["projected"]
@@ -99,6 +100,26 @@ for col in list(cube.users_collection):
 check("Missing or hidden")
 parent.hide_render = False
 check()
+
+# One binding, two actual cameras. Only the assembled gates expand the holdout.
+side = cam.copy()
+scene.collection.objects.link(side)
+side.location.x += .08
+plan["views"]["oblique"] = dict(camera=side.name, frame=1, tolerance=.07, use="holdout")
+a["observations"] = [dict(view="oblique", box=a["box"], min_visible=.35, expect="four corners")]
+assert len(check(gate="Gate4")) == 3
+try:
+    measure(scene, plan, "Gate5")
+except ValueError as exc:
+    assert "holdout repeats" in str(exc)
+else:
+    raise AssertionError("Panned fit camera accepted as holdout")
+side.rotation_euler.y = .2
+side.location.x = 2
+assert check()[-1]["id"] == "clip#oblique"
+side.location.x += 1.5
+check("clip#oblique: projected center outside")
+del a["observations"], plan["views"]["oblique"]
 
 # Separate real material and boolean FACE selectors on one merged object.
 plan.update(order=[], items=[a])
@@ -123,8 +144,18 @@ plan["views"]["second"] = dict(plan["views"]["hero"])
 check(gate="Gate4")
 for f in cube.data.polygons:
     attr.data[f.index].value = True
+cube.data.update()
 check("Overlapping geometry", gate="Gate4")
 for f in cube.data.polygons:
     attr.data[f.index].value = f.normal.z > .9
+cube.data.update()
 check("Repeated evaluated region", gate="Gate4")
+from audit_anatomy_aesthetics import detect_nail_evidence
+for name in ("护具", "护甲", "Nail", "指甲"):
+    cube.data.materials[1].name = name
+    assert not detect_nail_evidence([cube])["regions"]
+a.update(material="指甲", nail=True)
+assert detect_nail_evidence([cube], plan)["regions"]
+a["material"] = "unused"
+assert detect_nail_evidence([cube], plan)["missing"]
 print("PASS: cameras, curved and regular forms, reversed order, visibility, hidden collections and face regions")

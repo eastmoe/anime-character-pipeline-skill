@@ -6,6 +6,7 @@ import math
 import re
 from pathlib import Path
 
+from part_roles import validate_roles
 from texture_contract import digest, record, verify
 
 STAGES = ("Gate2", "Gate4", "Gate5", "Gate6")
@@ -58,12 +59,50 @@ def index(rows):
     return out
 
 
+def observations(item):
+    """Expand only measurements. Inventory counts and geometry bindings stay unique."""
+    yield item
+    for row in item.get("observations", []):
+        entry = {k: v for k, v in item.items() if k not in ("mask_reason", "observations")}
+        entry.update(row, id=item["id"]+"#"+row["view"], feature=item["id"])
+        yield entry
+
+
+def validate_observations(item, views):
+    require("#" not in item["id"] and "feature" not in item, "Reserved observation ID")
+    extra = item.get("observations", [])
+    require(isinstance(extra, list), "Expected observation list")
+    for row in extra:
+        require(row.keys() <= {"view", "box", "min_visible", "expect", "mask_reason"}
+                and all(k in row for k in ("view", "box", "min_visible", "expect")),
+                "Specify view, box, min_visible and expect per observation")
+    used = set()
+    for obs in observations(item):
+        key, name = obs["id"], obs["view"]
+        require(name in views and nonempty(obs["expect"]), f"{key}: unknown view or empty observation")
+        spec = views[name]
+        camera = (spec["camera"], spec["frame"])
+        require(camera not in used, f"{key}: repeated camera and frame")
+        used.add(camera)
+        box = obs["box"]
+        require(isinstance(box, list) and len(box) == 4 and all(map(number, box))
+                and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1,
+                f"{key}: expected normalized reference box [left, top, right, bottom]")
+        limit = obs["min_visible"]
+        require(number(limit) and 0 < limit <= 1, f"{key}: invalid minimum visible fraction")
+        if "mask_reason" in obs:
+            require(nonempty(obs["mask_reason"]), f"{key}: explain render mask requirement")
+    require(views[item["view"]].get("use", "fit") == "fit", "Primary view must be fit")
+
+
 def validate_plan(plan, parts, criterion_count):
     views = plan["views"]
     require(isinstance(views, dict) and views, "Missing reference views")
     for name, view in views.items():
         require(nonempty(name) and nonempty(view["camera"]) and type(view["frame"]) is int,
                 f"Invalid camera/frame: {name}")
+        require("#" not in name and view.get("use", "fit") in ("fit", "holdout"),
+                f"{name}: invalid view name or use")
         tolerance = view.get("tolerance")
         require((number(tolerance) and 0 <= tolerance < 1 and "unregistered" not in view)
                 or ("tolerance" not in view and nonempty(view.get("unregistered"))),
@@ -71,6 +110,7 @@ def validate_plan(plan, parts, criterion_count):
     items = index(plan["items"])
     require(items and {i["part"] for i in items.values()} == set(parts),
             "Every locked part must have reference features and vice versa")
+    validate_roles(plan, {item["object"] for item in items.values()})
     used = set()
     for key, item in items.items():
         require(all(nonempty(item[k]) for k in ("part", "object", "expect", "basis")),
@@ -83,35 +123,37 @@ def validate_plan(plan, parts, criterion_count):
         require(item["due"] in ("Gate2", "Gate4"), f"{key}: invalid geometry deadline")
         require(type(item["criterion"]) is int and 1 <= item["criterion"] <= criterion_count,
                 f"{key}: unknown final criterion")
-        box = item["box"]
-        require(isinstance(box, list) and len(box) == 4 and all(map(number, box))
-                and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1,
-                f"{key}: expected normalized reference box [left, top, right, bottom]")
-        limit = item["min_visible"]
-        require(number(limit) and 0 < limit <= 1, f"{key}: invalid minimum visible fraction")
+        validate_observations(item, views)
         selectors = [k for k in ("material", "faces") if k in item]
         require(len(selectors) <= 1 and all(nonempty(item[k]) for k in selectors),
                 f"{key}: ambiguous face selector")
         binding = (item["object"], item.get("material"), item.get("faces"))
         require(binding not in used, f"{key}: repeated binding, split instances into face regions")
         used.add(binding)
-        if "mask_reason" in item:
-            require(nonempty(item["mask_reason"]), f"{key}: explain render mask requirement")
+    measured = due(plan, "Gate6")
+    for name, spec in views.items():
+        if spec.get("use") == "holdout":
+            require(any(obs["view"] == name for obs in measured.values()), f"{name}: unused holdout")
+            require(all((v["camera"], v["frame"]) != (spec["camera"], spec["frame"])
+                        for v in views.values() if v.get("use", "fit") == "fit"),
+                    f"{name}: holdout duplicates fitting view")
     require(isinstance(plan["order"], list), "Specify order relationships or []")
     for link in plan["order"]:
         a, b = link["before"], link["after"]
         axis = link["axis"]
-        require(a != b and axis in ("x", "y") and items[a]["view"] == items[b]["view"],
+        require(a != b and axis in ("x", "y") and measured[a]["view"] == measured[b]["view"],
                 f"Invalid reference order: {link}")
         j = 0 if axis == "x" else 1
-        require(sum(items[a]["box"][j::2]) < sum(items[b]["box"][j::2]),
+        require(sum(measured[a]["box"][j::2]) < sum(measured[b]["box"][j::2]),
                 f"Order contradicts reference boxes: {link}")
     return items
 
 
 def due(plan, gate):
-    return {k: v for k, v in index(plan["items"]).items()
-            if gate != "Gate2" or v["due"] == "Gate2"}
+    items = index(plan["items"])
+    if gate in ("Gate5", "Gate6"):
+        return index([obs for item in items.values() for obs in observations(item)])
+    return {k: v for k, v in items.items() if gate != "Gate2" or v["due"] == "Gate2"}
 
 
 def violations(plan, gate, rows):
@@ -132,6 +174,11 @@ def violations(plan, gate, rows):
         if "shape" in item and row["primitive"] != item["shape"]:
             errors.append(f"{key}: expected {item['shape']}, found {row['primitive']}")
         if gate in ("Gate5", "Gate6"):
+            if "feature" in item or item.get("observations"):
+                spec = plan["views"][item["view"]]
+                require((row["view"], row["frame"], row["use"]) ==
+                        (item["view"], spec["frame"], spec.get("use", "fit")),
+                        f"{key}: unexpected observation view")
             center = row["center"]
             require(len(center) == 2 and all(number(v) and 0 <= v <= 1 for v in center),
                     f"{key}: invalid projection")
@@ -144,7 +191,8 @@ def violations(plan, gate, rows):
             require(type(total) is int and type(seen) is int and 0 <= seen <= total,
                     f"{key}: invalid visibility")
             if not total or ("mask_reason" not in item and seen / total < item["min_visible"]):
-                errors.append(f"{key}: visible {seen}/{total}, need {item['min_visible']}")
+                errors.append(f"{key}: visible {seen}/{total}, need {item['min_visible']}, "
+                              f"inspect {row.get('blockers', [])[:3]}")
     if gate in ("Gate5", "Gate6"):
         for link in plan.get("order", []):
             a, b = link["before"], link["after"]
@@ -197,6 +245,8 @@ def load_lock(root, state):
     require(frozen["required_parts"] == state["required_parts"], "Different part inventory")
     ref = local(root, state["meta"]["master_ref"])
     require(digest(ref) == frozen["reference_sha256"], "Reference changed since lock")
+    require(digest(local(root, frozen["plan"]["face"]["reference"])) == frozen.get("face_sha256"),
+            "Face reference changed since lock")
     validate_plan(frozen["plan"], frozen["required_parts"], len(state["criteria"]))
     return frozen["plan"]
 
@@ -227,7 +277,7 @@ def review_rows(items, notes):
 def check_criterion(root, state, criterion, path):
     """Do not show a visual requirement as passed on the strength of a contact report."""
     plan = load_lock(root, state)
-    items = index(plan["items"])
+    items = due(plan, "Gate6")
     file = local(root, path)
     if any(item["criterion"] == criterion for item in items.values()):
         notes = read_unique(file)

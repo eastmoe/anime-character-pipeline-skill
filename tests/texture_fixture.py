@@ -102,6 +102,11 @@ def check(reason=None):
 
 
 check()
+approved = audit(scene, plan, plan["tier"], "Gate5")
+em.inputs["Strength"].default_value = .8
+changed = audit(scene, plan, plan["tier"], "Gate6")
+assert changed["materials"] == approved["materials"] and changed["graphs"] != approved["graphs"]
+em.inputs["Strength"].default_value = 1
 for kind in ("face", "eye", "hair"):
     spec.update(kind=kind, features=["lip", "frown"] if kind == "face" else [])
     plan["absent"] = {k: "unit test" for k in ("face", "eye", "garment", "hair") if k != kind}

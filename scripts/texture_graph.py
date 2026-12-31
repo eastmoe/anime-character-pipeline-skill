@@ -57,6 +57,37 @@ def surface(tree, scene):
                 stack.extend(upstream(port, parents))
 
 
+def surface_digest(tree, scene):
+    """Fingerprint active links, constants and ramp stops across nested instances."""
+    import hashlib
+    import json
+
+    def value(socket):
+        data = getattr(socket, "default_value", None)
+        if data is None or isinstance(data, (float, int, str, bool)):
+            return data
+        return data.name if hasattr(data, "name") else list(data)
+
+    nodes = {}
+    for sock, parents in surface(tree, scene):
+        for i, node in enumerate((*parents, sock.node)):
+            path = tuple(group.name for group in parents[:i]) + (node.name,)
+            if path in nodes:
+                continue
+            settings = {k: getattr(node, k) for k in ("operation", "blend_type", "interpolation",
+                        "extension", "space", "uv_map", "mode") if hasattr(node, k)}
+            if node.type == "VALTORGB":
+                ramp = node.color_ramp
+                settings["ramp"] = [ramp.interpolation, [(e.position, list(e.color)) for e in ramp.elements]]
+            if node.type in ("VALUE", "RGB"):
+                settings["value"] = value(node.outputs[0])
+            inputs = [(s.identifier, [(l.from_node.name, l.from_socket.identifier) for l in s.links]
+                       if s.is_linked else value(s)) for s in node.inputs if s.enabled]
+            nodes[path] = (node.bl_idname, settings, inputs)
+    serial = json.dumps(sorted(nodes.items()), ensure_ascii=False, sort_keys=True, allow_nan=False)
+    return hashlib.sha256(serial.encode()).hexdigest()
+
+
 def source(node, parents):
     """Return the actual image and raw component at an annotated data boundary."""
     port, = node.inputs

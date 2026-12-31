@@ -42,7 +42,7 @@ Gate 1.5 先用原画五官、独立眼神光与平净受光过神态关；Gate 
 
 ## 四、Gate 4 · HN 双法线与 HM 发束控制
 
-按 [05](05_hair_and_dynamics.md) 先过发流、主束截面与三层压盖。沿发流 UV 烘焙疏密有别的浅脊至 `HN.RG`（`hair_normal`）；把头壳包络平滑法线转入同一发片切线基，编码至 `HN.BA`（`hair_wide`），两组各自重建正 Z。沿束弧绘制断续高光带 `HM.R`（`band`），用 `HM.A`（`strand`）分出主次束、分叉与发梢收尖，配合 LineMap 与 RS 限制各向异性天使环。禁止把高光画进底色或整头铺满等距拉丝。五向转头查断带、接缝、白发暗阶与额冠遮挡。
+按 [05](05_hair_and_dynamics.md) 先过发流、主束截面与原设压盖关系。沿发流 UV 烘焙疏密有别的浅脊至 `HN.RG`（`hair_normal`）；把头壳包络平滑法线转入同一发片切线基，编码至 `HN.BA`（`hair_wide`），两组各自重建正 Z。沿束弧绘制断续高光带 `HM.R`（`band`），用 `HM.A`（`strand`）分出主次束、分叉与发梢收尖，配合 LineMap 与 RS 限制各向异性天使环。禁止把高光画进底色或整头铺满等距拉丝。五向转头查断带、接缝、白发暗阶与额冠遮挡。
 
 ## 五、母版实接与硬门控
 
@@ -115,10 +115,10 @@ if ($LASTEXITCODE) { throw '选档复渲不一致' }
 & $Py "$S/update_progress_site.py" log --gate Gate5 --gate-status done --details checks/Gate5-details.json --review checks/Gate5-review.json --title "材质封版" --texture checks/Gate5-texture.json --breakdown checks/final_layers/breakdown.json --grades checks/grades.json --parity checks/parity.json
 ```
 
-Gate 6 在同一终版工程重跑贴图、解剖（`--gate Gate6 --shader-tier Tier-Micro --strict --commercial-audit`，平涂改为 `Tier-Cel`）和物理审计，按 [06](06_qa_handoff_and_film.md) 完成全帧 BVH、目标端复核及全部 `check-item` 实测证据核销。报告路径相对工程根目录，严禁混用旧版。
+Gate 6 先按 [08](08_reference_details.md) 生成同版整装面部证据并填写读图结论 `$Observation`。在同一终版工程重跑贴图、解剖（`--gate Gate6 --shader-tier Tier-Micro --strict --commercial-audit`，平涂改为 `Tier-Cel`）和物理审计，按 [06](06_qa_handoff_and_film.md) 完成全帧 BVH、目标端复核及全部 `check-item` 实测证据核销。报告路径相对工程根目录，严禁混用旧版。
 
 ```powershell
-& $Py "$S/update_progress_site.py" log --gate Gate6 --gate-status done --details checks/Gate6-details.json --review checks/Gate6-review.json --title "终版核销" --texture checks/Gate6-texture.json --anatomy checks/anatomy_audit.json --physics checks/physics_audit.json
+& $Py "$S/update_progress_site.py" log --gate Gate6 --gate-status done --details checks/Gate6-details.json --review checks/Gate6-review.json --title "终版核销" --texture checks/Gate6-texture.json --anatomy checks/Gate6-anatomy.json --physics checks/physics_audit.json --face checks/Gate6-face.json --summary $Observation
 ```
 
-旧项目按 [08](08_reference_details.md) 迁移并补齐逐关证据。不得删去上关已验材质或职责；Gate 5 至 Gate 6 保留选档原图、七阶段全图和报告，沿用同一份已验清单，变更须回到受影响的最早一关复核。重开或重签 Gate 2–5 后，下游已完成状态退回待验。局部审查与非角色任务不执行整角 `done`。
+旧项目按 [08](08_reference_details.md) 迁移并补齐逐关证据。不得删去上关已验材质或职责；Gate 5 至 Gate 6 保留选档原图、七阶段全图和报告，沿用同一份已验清单。Gate 6 还比对渲染引擎、已审计的像素摘要、活动节点连接、常量和色阶。改动材质回到 Gate 5 重新选档，涉及贴图制作或上游造型时回到更早的相关关卡。摘要未覆盖所有驱动、外链和着色器内部参数，仍需同版复渲。重开或重签 Gate 2–5 后，下游已完成状态退回待验。局部审查与非角色任务不执行整角 `done`。

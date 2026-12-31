@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import math
+from bisect import bisect_right
 import sys
 from pathlib import Path
 
@@ -39,6 +40,19 @@ def primitive(points):
             if len(q) >= 12 and ((np.abs(ring - 1) < .012) | (ends & (ring < .001))).all():
                 return "cylinder"
     return None
+
+
+def require_saved_scene():
+    """Blender 4.3 may mark a freshly loaded file dirty in background mode."""
+    path = bpy.data.filepath
+    require(path and Path(path).is_file(), "Open a saved blend in a fresh process")
+    if bpy.data.is_dirty:
+        require("--" in sys.argv and bpy.app.version[:2] == (4, 3) and bpy.app.background
+                and "--disable-autoexec" in sys.argv[:sys.argv.index("--")],
+                "Unsaved edits: reopen the saved file in a fresh process")
+        # Never attest to an unsaved session. Explicitly load only the on-disk snapshot.
+        result = bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
+        require("FINISHED" in result and bpy.data.filepath == path, "Cannot reload the saved snapshot")
 
 
 def visible_objects(layer):
@@ -96,6 +110,8 @@ def select(item, objects):
 def scene_tree(objects):
     vertices, faces, offsets = [], [], {}
     for name, (_, _, vs, fs) in objects.items():
+        if not fs:
+            continue
         offsets[name] = len(faces)
         offset = len(vertices)
         faces.extend(tuple(offset + i for i in face) for face in fs)
@@ -103,7 +119,7 @@ def scene_tree(objects):
     return BVHTree.FromPolygons(vertices, faces), offsets
 
 
-def projection(scene, camera, tree, owners, vertices, faces):
+def projection(scene, camera, tree, owners, vertices, faces, offsets):
     cam = camera.data
     require(cam.type in ("ORTHO", "PERSP") and not scene.render.use_border,
             "Use an uncropped orthographic or perspective audit camera")
@@ -127,6 +143,9 @@ def projection(scene, camera, tree, owners, vertices, faces):
     w, h = [int(n*r.resolution_percentage/100) for n in (r.resolution_x, r.resolution_y)]
     solo = BVHTree.FromPolygons(vertices, faces)
     total = seen = 0
+    blockers = {}
+    starts = sorted((start, name) for name, start in offsets.items())
+    first_faces = [start for start, name in starts]
     # Sample at pixel centers, bounding work on large features. Count cropped pixels as lost.
     def samples(a, b, n):
         low, high = int(np.floor(a*n)), int(np.ceil(b*n))
@@ -146,18 +165,28 @@ def projection(scene, camera, tree, owners, vertices, faces):
             dist = (cam.clip_end - cam.clip_start)*ray.length
             if solo.ray_cast(origin, ray, dist)[2] is not None:
                 total += 1
-                if 0 <= u <= 1 and 0 <= v <= 1 and tree.ray_cast(origin, ray, dist)[2] in owners:
-                    seen += 1
+                if 0 <= u < 1 and 0 <= v < 1:
+                    hit = tree.ray_cast(origin, ray, dist)[2]
+                    if hit in owners:
+                        seen += 1
+                    elif hit is not None:
+                        start, name = starts[bisect_right(first_faces, hit)-1]
+                        entry = blockers.setdefault(name, dict(object=name, hits=0,
+                            face=hit-start, pixel=[int(u*w), h-1-int(v*h)]))
+                        entry["hits"] += 1
     bbox = [math.floor(left*w), math.floor((1-top)*h), math.ceil(right*w), math.ceil((1-bottom)*h)]
-    return dict(center=center, projected=total, visible=seen, resolution=[w, h], bbox=bbox)
+    return dict(center=center, projected=total, visible=seen, resolution=[w, h], bbox=bbox,
+                blockers=sorted(blockers.values(), key=lambda e: -e["hits"]))
 
 
 def measure(scene, plan, gate):
     rows = []
     late = gate in ("Gate5", "Gate6")
     regions = {}
+    cameras = {}
+    items = due(plan, gate)
     for view, spec in plan["views"].items():
-        group = [item for item in due(plan, gate).values() if item["view"] == view]
+        group = [item for item in items.values() if item["view"] == view]
         if not group:
             continue
         if late:
@@ -165,6 +194,13 @@ def measure(scene, plan, gate):
             camera = scene.objects.get(spec["camera"])
             require(camera and camera.type == "CAMERA", f"Missing audit camera: {view}")
             camera = camera.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            # Renaming or panning an orthographic camera is not a new viewing angle.
+            pose = camera.matrix_world.normalized()
+            direction = tuple(round(v, 6) for v in pose.col[2].xyz)
+            origin = tuple(round(v, 6) for v in pose.translation) if camera.data.type == "PERSP" else ()
+            key = (spec["frame"], direction, origin)
+            purpose = spec.get("use", "fit")
+            require(cameras.setdefault(key, purpose) == purpose, f"{view}: holdout repeats fit direction")
         objects = geometry()
         if late:
             tree, offsets = scene_tree(objects)
@@ -177,6 +213,9 @@ def measure(scene, plan, gate):
                 region = set(indices)
                 previous = regions.setdefault((scene.frame_current, name), [])
                 for other, prior in previous:
+                    if item.get("feature", item["id"]) == other.get("feature", other["id"]):
+                        require(region == prior, "Observation binding changed")
+                        continue
                     require(region != prior, f"Repeated evaluated region: {other['id']}")
                     if "surface" not in (other["kind"], item["kind"]):
                         require(region.isdisjoint(prior), f"Overlapping geometry: {other['id']}")
@@ -187,7 +226,8 @@ def measure(scene, plan, gate):
                 row.update(face_count=len(fs), primitive=shape)
                 if late:
                     owners = {offsets[name] + i for i in indices}
-                    row.update(projection(scene, camera, tree, owners, vs, fs))
+                    row.update(view=view, frame=spec["frame"], use=spec.get("use", "fit"))
+                    row.update(projection(scene, camera, tree, owners, vs, fs, offsets))
             except ValueError as exc:
                 row["error"] = str(exc)
         for obj, _, _, _ in objects.values():
@@ -204,7 +244,7 @@ def main():
     parser.add_argument("--draft", type=Path, help="New review JSON to fill after looking at crops")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
     root = args.project_dir.resolve()
-    require(bpy.data.filepath and not bpy.data.is_dirty, "Open a saved blend in a fresh process")
+    require_saved_scene()
     require(not args.draft or (not args.draft.exists() and args.out.resolve() != args.draft.resolve()),
             "Choose a new review draft path")
     require(args.out.suffix.lower() == ".json", "Expected JSON report")
@@ -218,7 +258,7 @@ def main():
     if errors:
         raise ValueError(errors)
     if args.draft:
-        reviews = [dict(id=key, status="pending", observation="",
+        reviews = [dict(id=key, view=item["view"], expect=item["expect"], status="pending", observation="",
                         **{k: "" for k in review_roles(item, args.gate)})
                    for key, item in due(plan, args.gate).items()]
         write(args.draft, dict(probe_sha256=digest(args.out), gate=args.gate,

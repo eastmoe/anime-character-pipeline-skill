@@ -11,7 +11,7 @@ Blocks five common procedural-shortcut failure modes that ruin anime 3D assets:
    Flags scenes where palm, thenar, fingers, leg/shin, foot, or toes are built as separate
    unwelded mesh objects instead of a continuous manifold body/limb skin mesh.
 3. Missing fingernail / toenail structures:
-   Requires explicit nail geometry, nail material slots, nail vertex groups, or integrated high-res body.
+   Requires nonempty evaluated regions from the frozen inventory, or documented coverage.
 4. Vertex-Color Albedo Cheat & Missing Standard UVs:
    Flags major character meshes without UV layers or materials painting RGB vertex colors in place
    of unwrapped UV textures, and enforces the 1,000,000 evaluated triangle first-edition high-poly cap.
@@ -36,7 +36,8 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from texture_graph import surface, data_image, render_meshes
 from detail_contract import legacy_match, read_unique
-from audit_details import visible_objects
+from audit_details import visible_objects, select, geometry
+from part_roles import external_model_sources, inventory_path, role
 from texture_contract import digest
 import numpy as np
 from mathutils import Vector
@@ -50,7 +51,6 @@ LIMB_FRAGMENT_PATTERNS = [
     r"^(foot|feet|heel|toes?)([._][lr])?$",
 ]
 
-NAIL_KEYWORDS = ("nail", "claw", "unguis", "甲")
 SKIN_KEYWORDS = ("skin", "face", "body", "porcelain", "肤", "脸", "体")
 ENV_RX = re.compile(
     r"(backdrop|background|cyclorama|studio|stage|turntable|floor|ground|horizon|skydome|^sky($|[._])|^bg($|[._])|^env($|[._]))",
@@ -68,14 +68,14 @@ def is_env_mesh(obj: bpy.types.Object) -> bool:
     return False
 
 
-def detect_latlong_gaussian_fake_head(meshes: list[bpy.types.Object]) -> list[dict[str, Any]]:
+def detect_latlong_gaussian_fake_head(meshes: list[bpy.types.Object], roles=None) -> list[dict[str, Any]]:
     """Detect Head/Face meshes forged by displacing a closed lat-long UV-sphere or cylinder loft."""
     fake_heads: list[dict[str, Any]] = []
     for obj in meshes:
         low = obj.name.lower()
-        if not any(k in low for k in ("face", "head", "skull")):
+        if role(obj, roles) != "face" and not any(k in low for k in ("face", "head", "skull")):
             continue
-        if any(skip in low for skip in ("brow", "lash", "mouth", "eye", "shadow", "line", "outline", "cap", "hair", "wear", "band")):
+        if role(obj, roles) != "face" and any(skip in low for skip in ("brow", "lash", "mouth", "eye", "shadow", "line", "outline", "cap", "hair", "wear", "band")):
             continue
         mesh: bpy.types.Mesh = obj.data
         if len(mesh.vertices) < 500 or len(mesh.polygons) < 400:
@@ -180,16 +180,6 @@ def audit_uv_vertex_color_and_poly_budget(
     }
 
 
-def inventory_path(blend_path: str) -> Path | None:
-    if not blend_path:
-        return None
-    for cur in Path(blend_path).resolve().parents:
-        cand = cur / "00_Acceptance" / "part_inventory.json"
-        if cand.is_file():
-            return cand
-    return None
-
-
 def audit_hair_garment_and_attachment_integrity(
     scene: bpy.types.Scene,
     meshes: list[bpy.types.Object],
@@ -197,6 +187,7 @@ def audit_hair_garment_and_attachment_integrity(
     max_float_gap_m: float = 0.045,
     max_skirt_flare_deg: float = 42.0,
     bindings: dict | None = None,
+    roles=None,
 ) -> dict[str, Any]:
     """Catch mid-skull cliff hair, raw unsmoothed origami hair strips, AddShader white-blob hair,
     >42-deg flying-saucer skirts, detached mid-air subparts (>45mm), and deleted canonical parts.
@@ -206,17 +197,7 @@ def audit_hair_garment_and_attachment_integrity(
     char_meshes = [o for o in meshes if not is_env_mesh(o) and "outline" not in o.name.lower()]
 
     # 1. Hair structural & shader checks
-    hair_all = [
-        o
-        for o in char_meshes
-        if any(k in o.name.lower() for k in ("hair", "bang", "lock", "wave", "sideburn", "wisp", "cascade", "ahoge"))
-        or any("hair" in c.name.lower() for c in o.users_collection)
-    ]
-    outer_strands = [
-        o
-        for o in hair_all
-        if not any(skip in o.name.lower() for skip in ("ahoge", "scalp", "cap", "underlayer", "lining", "shadow"))
-    ]
+    outer_strands = [o for o in char_meshes if role(o, roles) in {"hair", "hair_back", "bangs"}]
 
     z_bounds: dict[str, tuple[float, float]] = {}
     for o in outer_strands:
@@ -239,7 +220,7 @@ def audit_hair_garment_and_attachment_integrity(
             zmin, zmax = z_bounds[o.name]
             # Primary back/wave/shoulder locks reaching down >35cm from crown must originate near crown (<=32mm drop)
             if (
-                any(k in low for k in ("back", "wave", "cascade", "shoulder"))
+                role(o, roles) == "hair_back"
                 and (z_crown - zmin) > 0.35
                 and (z_crown - zmax) > 0.032
             ):
@@ -263,7 +244,7 @@ def audit_hair_garment_and_attachment_integrity(
     saucer_skirts: list[str] = []
     for o in char_meshes:
         low = o.name.lower()
-        if any(k in low for k in ("c02", "outerskirt", "outer_skirt", "mainskirt", "main_skirt")):
+        if role(o, roles) == "skirt":
             ev = o.evaluated_get(depsgraph)
             me = ev.to_mesh()
             if me is not None and len(me.vertices) >= 16:
@@ -385,36 +366,20 @@ def count_disconnected_skin_islands_in_object(obj: bpy.types.Object) -> int:
     return len({find(v) for v in used})
 
 
-def detect_nail_evidence(meshes: list[bpy.types.Object]) -> dict[str, list[str]]:
-    obj_hits: list[str] = []
-    mat_hits: list[str] = []
-    vg_hits: list[str] = []
-
-    for obj in meshes:
-        low_name = obj.name.lower()
-        if any(k in low_name for k in NAIL_KEYWORDS):
-            obj_hits.append(obj.name)
-        for slot in obj.material_slots:
-            if slot.material and any(k in slot.material.name.lower() for k in NAIL_KEYWORDS):
-                mat_hits.append(f"{obj.name}:{slot.material.name}")
-        for vg in obj.vertex_groups:
-            if any(k in vg.name.lower() for k in NAIL_KEYWORDS):
-                vg_hits.append(f"{obj.name}:{vg.name}")
-
-    # VRoid / standard VRM bodies integrate finger & toe nails inside the continuous Body mesh
-    # with dedicated toe/finger bones (J_Bip_*_Index1..3, J_Bip_*_ToeBase) and ≥ 8,000 skin vertices.
-    vroid_integrated: list[str] = []
-    for obj in meshes:
-        vgs = {vg.name for vg in obj.vertex_groups}
-        if len(obj.data.vertices) >= 6000 and any("Index3" in g or "Little3" in g or "Ring3" in g for g in vgs):
-            vroid_integrated.append(obj.name)
-
-    return {
-        "nail_objects": sorted(set(obj_hits)),
-        "nail_materials": sorted(set(mat_hits)),
-        "nail_vertex_groups": sorted(set(vg_hits)),
-        "integrated_highres_body_candidates": sorted(set(vroid_integrated)),
-    }
+def detect_nail_evidence(meshes, plan=None):
+    """Only measured, explicitly registered nail regions count. Names are hints."""
+    nails = [item for item in (plan or {}).get("items", []) if item.get("nail")]
+    verified, missing = [], []
+    if nails:
+        objects = geometry()
+        for item in nails:
+            try:
+                indices, _, _ = select(item, objects)
+                verified.append({"id": item["id"], "faces": len(indices)})
+            except ValueError as exc:
+                missing.append(str(exc))
+    hints = [obj.name for obj in meshes if re.search(r"(?i)(?:finger|toe)?nails?(?![a-z])|指甲|趾甲", obj.name)]
+    return {"regions": verified, "missing": missing, "unverified_name_hints": hints}
 
 
 def inspect_render_and_skin_shaders(scene: bpy.types.Scene, meshes: list[bpy.types.Object]) -> dict[str, Any]:
@@ -466,8 +431,8 @@ def inspect_render_and_skin_shaders(scene: bpy.types.Scene, meshes: list[bpy.typ
     }
 
 
-def inspect_commercial_game_gaps(meshes: list[bpy.types.Object], check_micro=True) -> dict[str, Any]:
-    """Diagnose commercial anime game quality gaps (Genshin / NTE / WuWa / Nyxie benchmark):
+def inspect_commercial_game_gaps(meshes: list[bpy.types.Object], check_micro=True, plan=None) -> dict[str, Any]:
+    """Diagnose commercial anime game quality gaps:
     1. Flat-shaded faceted meshes ('disco-ball bell / crumpled foil ornament' where polygons lack smooth shading).
     2. Main garments relying on a single sRGB albedo texture without Normal/Roughness/ID/MatCap data channels.
     3. Uniform untapered / untinted outlines (Solidify outline modifiers missing vertex_group tapering, or
@@ -494,7 +459,7 @@ def inspect_commercial_game_gaps(meshes: list[bpy.types.Object], check_micro=Tru
                     untapered_outline_mods.append(f"{obj.name}:{mod.name}")
 
         low = obj.name.lower()
-        is_main_garment = any(k in low for k in ("c01", "c02", "c03", "bodice", "skirt", "dress", "coat", "jacket", "corset"))
+        is_main_garment = role(obj, (plan or {}).get("roles")) in {"garment", "skirt"}
         used = {p.material_index for p in mesh.polygons}
         for index, slot in enumerate(obj.material_slots):
             if index not in used:
@@ -524,26 +489,28 @@ def inspect_commercial_game_gaps(meshes: list[bpy.types.Object], check_micro=Tru
         "single_d_map_garments_missing_normal_or_p_data": sorted(set(single_d_only_garments)),
         "untapered_outline_modifiers_without_vertex_group": sorted(untapered_outline_mods),
         "untinted_solid_color_outline_materials": sorted(untinted_outline_mats),
-        "front_bangs_and_dome_audit": inspect_front_bangs_and_dome_shape(char_meshes),
-        "silhouette_trim_and_pose_audit": inspect_silhouette_trim_and_showcase_pose(char_meshes),
+        "front_bangs_and_dome_audit": inspect_front_bangs_and_dome_shape(char_meshes, plan),
+        "silhouette_trim_and_pose_audit": inspect_silhouette_trim_and_showcase_pose(char_meshes, plan),
     }
 
 
-def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object]) -> dict[str, Any]:
+def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object], plan=None) -> dict[str, Any]:
     """Audit the 4 subtle silhouette/pose fidelity traps discovered in the 4th test post-mortem:
-    1. Forehead tiara/diadem (A01) proportion vs face width & aspect ratio (preventing tiny round rings).
+    1. Forehead tiara/diadem proportion vs face width & aspect ratio (preventing tiny round rings).
     2. Front shoulder straps parallel/overwide 'overalls' look (splay < 4.5 deg & width > 10 mm).
     3. Sheer chiffon/tulle streamers framed with opaque solid tube piping ('surfboard paddle veils').
     4. Showcase pose rigidity & local-vs-world bone axis bug (0.0 deg Hips/Spine/Legs soldier stance,
        or Head rotated in Yaw instead of true frontal World Roll tilt).
     """
+    roles = (plan or {}).get("roles", {})
+    style = (plan or {}).get("style", {})
     bpy.context.view_layer.update()
     deps = bpy.context.evaluated_depsgraph_get()
     issues: list[str] = []
 
     # Face width reference
     face_w = 0.25
-    face_objs = [o for o in char_meshes if any(k in o.name.lower() for k in ("face", "head_skin", "脸"))]
+    face_objs = [o for o in char_meshes if role(o, roles) == "face"]
     if face_objs:
         fe = max(face_objs, key=lambda o: len(o.data.vertices)).evaluated_get(deps)
         fme = fe.to_mesh()
@@ -554,13 +521,7 @@ def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object
             fe.to_mesh_clear()
 
     # 1. Forehead Tiara / Crescent aspect & face-width ratio check
-    tiara_crescents = [
-        o
-        for o in char_meshes
-        if any(k in o.name.lower() for k in ("a01", "tiara", "diadem", "额冠", "月冠"))
-        and any(k in o.name.lower() for k in ("crescent", "moon", "arc", "circlet", "main", "月"))
-        and "little" not in o.name.lower()
-    ]
+    tiara_crescents = [o for o in char_meshes if "wide_arc" in style and role(o, roles) == "forehead"]
     tiara_metrics: dict[str, Any] = {}
     if tiara_crescents:
         c_pts: list[Vector] = []
@@ -582,12 +543,7 @@ def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object
                 )
 
     # 2. Front Shoulder Straps parallel 'overalls' check
-    strap_objs = [
-        o
-        for o in char_meshes
-        if ("strap" in o.name.lower() or "肩带" in o.name.lower())
-        and not any(k in o.name.lower() for k in ("滚边", "piping", "edge", "buckle", "shoe", "ankle"))
-    ]
+    strap_objs = [o for o in char_meshes if "splayed_strap" in style and role(o, roles) == "strap"]
     strap_metrics: list[dict[str, Any]] = []
     for o in strap_objs:
         oe = o.evaluated_get(deps)
@@ -627,7 +583,7 @@ def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object
             p in low for p in ("滚边", "piping", "selvedge", "rim", "border")
         ):
             piped_sheer_hits.append(o.name)
-    if piped_sheer_hits:
+    if "thin_edge" in style and piped_sheer_hits:
         issues.append(f"opaque_tube_piped_sheer_streamers({piped_sheer_hits[:6]})")
 
     # 4. World-space Showcase Pose contrapposto & true Head Roll vs Yaw check
@@ -662,7 +618,7 @@ def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object
                         pb = arm.pose.bones[b.name]
                         rot_mag_deg = round(math.degrees(pb.rotation_quaternion.angle), 2)
                         pose_metrics["head_bone_local_rot_deg"] = rot_mag_deg
-                        if rot_mag_deg >= 3.0 and abs(world_head_roll_deg) < 1.2:
+                        if "head_roll" in style and rot_mag_deg >= 3.0 and abs(world_head_roll_deg) < 1.2:
                             issues.append(
                                 f"head_tilt_local_axis_bug(local_rot={rot_mag_deg}deg_became_yaw,world_frontal_roll={world_head_roll_deg}deg)"
                             )
@@ -674,7 +630,7 @@ def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object
             if len(deviations) >= 3:
                 max_body_dev = round(max(deviations), 2)
                 pose_metrics["max_torso_leg_contrapposto_deg"] = max_body_dev
-                if max_body_dev < 0.8:
+                if "contrapposto" in style and max_body_dev < 0.8:
                     issues.append(
                         f"rigid_zero_contrapposto_soldier_pose(hips_spine_legs_max_angle={max_body_dev}deg<0.8)"
                     )
@@ -688,15 +644,17 @@ def inspect_silhouette_trim_and_showcase_pose(char_meshes: list[bpy.types.Object
     }
 
 
-def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> dict[str, Any]:
+def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object], plan=None) -> dict[str, Any]:
     """Quantitatively audit front bang tip height vs upper eyelash, front-to-back multi-layer ΔY
     overlap ('layer-over-layer'), and upper-dome vs mid-cheek width ratio (preventing square
     helmet heads and high-cropped rectangular bare foreheads).
     """
+    roles = (plan or {}).get("roles", {})
+    style = (plan or {}).get("style", {})
     bpy.context.view_layer.update()
     deps = bpy.context.evaluated_depsgraph_get()
 
-    face_candidates = [o for o in char_meshes if any(k in o.name.lower() for k in ("face", "head_skin", "头", "脸"))]
+    face_candidates = [o for o in char_meshes if role(o, roles) == "face"]
     if not face_candidates:
         return {"evaluated": False}
     face = max(face_candidates, key=lambda o: len(o.data.vertices))
@@ -730,18 +688,7 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
     z_lash_top = max(lash_zs) if lash_zs else (f_zmin + 0.48 * face_h)
     z_brow_top = max(brow_zs) if brow_zs else (z_lash_top + 0.14 * face_h)
 
-    hair_meshes = [
-        o
-        for o in char_meshes
-        if (
-            any(k in o.name.lower() for k in ("hair", "bang", "sweep", "sideburn", "split", "petal", "lock"))
-            or any("hair" in c.name.lower() for c in o.users_collection)
-        )
-        and not any(
-            s in o.name.lower()
-            for s in ("a01", "a02", "tiara", "silver", "prism", "ahoge", "呆毛", "scalp", "lining", "underlay", "shadow", "back", "wind", "feather", "wave", "lilt")
-        )
-    ]
+    hair_meshes = [o for o in char_meshes if role(o, roles) == "bangs"]
     if not hair_meshes:
         return {"evaluated": False}
 
@@ -793,7 +740,7 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
     dome_squareness_ratio = round(upper_w / max(1e-4, mid_w), 3) if (upper_w > 0 and mid_w > 0) else 0.0
 
     # 1. Square helmet dome detection (upper temple width > 0.88 of mid-cheek hair width)
-    if dome_squareness_ratio > 0.88:
+    if "tapered_dome" in style and dome_squareness_ratio > 0.88:
         issues.append(
             f"boxy_square_helmet_dome(upper_to_mid_width_ratio={dome_squareness_ratio}>0.88)"
         )
@@ -802,7 +749,7 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
     central_drops = [z_lash_top - mz for (_, mz, _) in bang_tip_zs]
     max_central_drop_mm = round(max(central_drops) * 1000.0, 1) if central_drops else 0.0
     high_cropped_locks = [f"{n}(Δlash=+{round((mz - z_lash_top)*1000, 1)}mm)" for (n, mz, _) in bang_tip_zs if mz > z_lash_top + 0.003 * face_h]
-    if bang_tip_zs and (len(high_cropped_locks) >= 1 or max_central_drop_mm < 18.0):
+    if "lash_length" in style and bang_tip_zs and (len(high_cropped_locks) >= 1 or max_central_drop_mm < 18.0):
         issues.append(
             f"high_cropped_forehead_bangs(above_lash={high_cropped_locks[:5]},max_center_drop_mm={max_central_drop_mm})"
         )
@@ -812,7 +759,7 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
     if len(bang_tip_zs) >= 2:
         ys = [fy for (_, _, fy) in bang_tip_zs]
         layer_depth_span_mm = round((max(ys) - min(ys)) * 1000.0, 2)
-    elif len(bang_tip_zs) == 1:
+    elif "layered_bangs" in style and len(bang_tip_zs) == 1:
         issues.append(f"single_monolithic_bang_slab_without_overlapping_layers({bang_tip_zs[0][0]})")
 
     return {
@@ -829,20 +776,18 @@ def inspect_front_bangs_and_dome_shape(char_meshes: list[bpy.types.Object]) -> d
     }
 
 
-def audit_proportion_bust_and_visor_gap(meshes: list[bpy.types.Object], blend_path: str) -> dict[str, Any]:
-    """Catch 5th-test failure modes:
-    1. Chibi/short-proportioned character (<= 4.9 heads) retaining unflattened adult VRoid F00 bust
-       while squashing torso Z, producing grotesque horizontal shelf-breasts (bust_vs_rib > 18 mm).
-    2. Visor-detached bangs or tiara pushed > 54 mm forward in front of actual forehead skin
-       (escaping generic floating-mesh checks because subparts touch each other or crown root).
-    3. Cross-workspace plagiarism clues in sibling build scripts (re-indexing coordinates from prior tests).
-    """
+def audit_proportion_bust_and_visor_gap(meshes, roles=None, limits=None):
+    """Compare torso profile and fitted forehead accessories with frozen bounds."""
+    limits = limits or {}
+    short_heads = limits.get("short_heads", 4.9)
+    torso_mm = limits.get("torso_mm", 18.)
+    forehead_mm = limits.get("forehead_mm", 56.)
     bpy.context.view_layer.update()
     deps = bpy.context.evaluated_depsgraph_get()
     char_meshes = [o for o in meshes if not is_env_mesh(o) and "outline" not in o.name.lower()]
 
-    face_objs = [o for o in char_meshes if any(k in o.name.lower() for k in ("face", "head_skin", "脸"))]
-    body_objs = [o for o in char_meshes if o.name.lower() in ("body", "素体") or "body" in o.name.lower()]
+    face_objs = [o for o in char_meshes if role(o, roles) == "face"]
+    body_objs = [o for o in char_meshes if role(o, roles) == "body"]
     if not face_objs or not body_objs:
         return {"evaluated": False, "hard_violations": [], "plagiarism_clues": []}
 
@@ -869,13 +814,13 @@ def audit_proportion_bust_and_visor_gap(meshes: list[bpy.types.Object], blend_pa
 
     hard_violations: list[str] = []
 
-    # 1. Unflattened adult shelf-bust on <= 4.9-head character
+    # 1. Longitudinal compression can leave excessive torso depth.
     rib_ys = [p.y for p in bpts if (fz0 - 0.28 * ch) <= p.z <= (fz0 - 0.22 * ch) and abs(p.x) <= 0.08]
     bust_ys = [p.y for p in bpts if (fz0 - 0.16 * ch) <= p.z <= (fz0 - 0.05 * ch) and abs(p.x) <= 0.085]
     bust_vs_rib_mm = round((min(rib_ys) - min(bust_ys)) * 1000.0, 1) if (rib_ys and bust_ys) else 0.0
-    if heads_ratio <= 4.9 and bust_vs_rib_mm > 18.0:
+    if heads_ratio <= short_heads and bust_vs_rib_mm > torso_mm:
         hard_violations.append(
-            f"unflattened_adult_shelf_bust_on_short_proportion_body(heads={heads_ratio}<=4.9,bust_overhang={bust_vs_rib_mm}mm>18.0mm)"
+            f"torso_profile_outside_limit(heads={heads_ratio}<={short_heads},overhang={bust_vs_rib_mm}mm>{torso_mm}mm)"
         )
 
     # 2. Forehead skin vs front bangs / tiara visor overhang gap
@@ -885,9 +830,7 @@ def audit_proportion_bust_and_visor_gap(meshes: list[bpy.types.Object], blend_pa
     if fore_skin_ys:
         for o in char_meshes:
             low = o.name.lower()
-            if any(k in low for k in ("a01", "tiara", "diadem", "额冠", "月冠")) and any(
-                k in low for k in ("crescent", "prism", "polar", "moon", "star")
-            ):
+            if role(o, roles) == "forehead":
                 oe = o.evaluated_get(deps)
                 me = oe.to_mesh()
                 if me:
@@ -899,25 +842,10 @@ def audit_proportion_bust_and_visor_gap(meshes: list[bpy.types.Object], blend_pa
                     oe.to_mesh_clear()
                     if ays:
                         tiara_max_gap_mm = max(tiara_max_gap_mm, round((y_skin - min(ays)) * 1000.0, 1))
-        if tiara_max_gap_mm > 56.0:
+        if tiara_max_gap_mm > forehead_mm:
             hard_violations.append(
-                f"visor_detached_forehead_tiara_or_bangs(tiara_front_overhang_from_forehead_skin={tiara_max_gap_mm}mm>56.0mm)"
+                f"visor_detached_forehead_tiara_or_bangs(tiara_front_overhang_from_forehead_skin={tiara_max_gap_mm}mm>{forehead_mm}mm)"
             )
-
-    # 3. Cross-workspace plagiarism clue scan in local src/*.py
-    plagiarism_clues: list[str] = []
-    if blend_path:
-        proj_root = Path(blend_path).resolve().parent.parent
-        src_dir = proj_root / "src"
-        if src_dir.is_dir():
-            for pyf in sorted(src_dir.glob("*.py")):
-                try:
-                    txt = pyf.read_text(encoding="utf-8", errors="ignore")
-                except Exception:
-                    continue
-                for pat in ("第四版", "第四次模型测试", "旧头包围盒", "../星月-", "..\\星月-"):
-                    if pat in txt:
-                        plagiarism_clues.append(f"{pyf.name}:contains('{pat}')")
 
     return {
         "evaluated": True,
@@ -925,7 +853,7 @@ def audit_proportion_bust_and_visor_gap(meshes: list[bpy.types.Object], blend_pa
         "bust_vs_rib_overhang_mm": bust_vs_rib_mm,
         "tiara_forehead_overhang_mm": tiara_max_gap_mm,
         "hard_violations": hard_violations,
-        "plagiarism_clues": plagiarism_clues,
+        "plagiarism_clues": [],
     }
 
 
@@ -968,6 +896,8 @@ def main() -> int:
     meshes = [o for o in render_meshes(scene) if not all(c.name.startswith("ZZ_") for c in o.users_collection)]
     lock = inventory_path(bpy.data.filepath)
     inventory = read_unique(lock) if lock else {}
+    plan = inventory.get("plan", {})
+    roles = plan.get("roles", {})
     auto_parts = inventory["required_parts"] if lock else []
     early = args.gate in ("Gate1", "Gate1.5", "Gate2", "Gate3")
     bindings = {}
@@ -980,22 +910,25 @@ def main() -> int:
         auto_parts = []
     req_parts = sorted({*(p.strip() for p in args.require_parts if p.strip()), *auto_parts})
 
-    fake_heads = detect_latlong_gaussian_fake_head(meshes)
+    fake_heads = detect_latlong_gaussian_fake_head(meshes, roles)
     disjoint_limbs = detect_disjoint_limb_objects(meshes)
-    nail_info = detect_nail_evidence(meshes)
+    nail_info = detect_nail_evidence(meshes, plan)
     uv_poly_info = audit_uv_vertex_color_and_poly_budget(scene, meshes)
     integrity_info = audit_hair_garment_and_attachment_integrity(
         scene,
         meshes,
         required_parts=req_parts,
         max_float_gap_m=args.max_float_gap_mm / 1000.0,
-        max_skirt_flare_deg=args.max_skirt_flare_deg,
-        bindings=bindings,
+        max_skirt_flare_deg=plan.get("skirt_flare", {}).get("degrees", 42.0 if lock else args.max_skirt_flare_deg),
+        bindings=bindings, roles=roles,
     )
     shader_info = inspect_render_and_skin_shaders(scene, meshes)
-    bust_visor_info = audit_proportion_bust_and_visor_gap(meshes, bpy.data.filepath)
+    bust_visor_info = audit_proportion_bust_and_visor_gap(meshes, roles, plan.get("proportions"))
+    if bpy.data.filepath:
+        root = lock.parent.parent if lock else Path(bpy.data.filepath).resolve().parent
+        bust_visor_info["plagiarism_clues"] = external_model_sources(root)
     check_micro = args.shader_tier == "Tier-Micro" and args.gate not in ("Gate1", "Gate1.5", "Gate2")
-    commercial_gaps = inspect_commercial_game_gaps(meshes, check_micro) if (args.commercial_audit or args.strict_commercial) else None
+    commercial_gaps = inspect_commercial_game_gaps(meshes, check_micro, plan) if (args.commercial_audit or args.strict_commercial) else None
 
     violations: list[str] = []
     if fake_heads:
@@ -1008,8 +941,8 @@ def main() -> int:
     if len(disjoint_limbs) >= 2:
         violations.append(f"disjoint_primitive_limb_objects({len(disjoint_limbs)}:{disjoint_limbs[:10]})")
 
-    has_nails = any(bool(v) for v in nail_info.values())
-    if not has_nails and not args.allow_no_nails:
+    exempt = args.allow_no_nails and (not lock or plan.get("covered_nails"))
+    if nail_info["missing"] or (not nail_info["regions"] and not exempt):
         violations.append("missing_fingernail_and_toenail_structures")
 
     if uv_poly_info["missing_uv_major_meshes"]:
@@ -1092,7 +1025,7 @@ def main() -> int:
     }
 
     report = {
-        "audit_signature": "anime-character-pipeline/anatomy-v2",
+        "audit_signature": "anime-character-pipeline/anatomy-v3",
         "blend": bpy.data.filepath,
         "blend_sha256": digest(bpy.data.filepath) if bpy.data.filepath else None,
         "gate": args.gate, "tier": args.shader_tier, "required_parts": req_parts,
@@ -1103,6 +1036,8 @@ def main() -> int:
         "disjoint_limb_objects": disjoint_limbs,
         "body_mesh_island_counts": body_island_counts,
         "nail_evidence": nail_info,
+        "nail_coverage": plan.get("covered_nails") if exempt else None,
+        "part_roles": {o.name: role(o, roles) for o in meshes},
         "topology_uv_and_poly_budget": uv_poly_info,
         "hair_garment_and_attachment_audit": integrity_info,
         "proportion_bust_and_visor_audit": bust_visor_info,

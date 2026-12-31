@@ -1,12 +1,32 @@
 """Validate explicitly selected evidence before mutating progress state."""
 from pathlib import Path
 
+from detail_contract import image_info, local, nonempty, read_unique
 from texture_contract import STAGES, read, record, requirements, shader_tier, verify
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def review_warnings(project, review_path, anatomy, physics):
+    pending = [("anatomy", m) for m in anatomy["commercial_warnings"]]
+    pending += [("physics", m) for m in physics["warnings"]]
+    require(physics["status"] != "WARN" or physics["warnings"], "Missing physics warning details")
+    if not pending:
+        return []
+    reviews = read_unique(local(project, review_path)).get("warnings", [])
+    require(sorted((row["source"], row["message"]) for row in reviews) == sorted(pending),
+            f"Resolve or provide a visual disposition for each warning: {pending}")
+    evidence = []
+    for row in reviews:
+        require(row["status"] in ("by_design", "false_positive") and nonempty(row["basis"]),
+                "Unresolved warning")
+        picture = local(project, row["image"])
+        image_info(picture)
+        evidence.append(record(picture))
+    return evidence
 
 
 def validate(project, state, args):
@@ -41,6 +61,8 @@ def validate(project, state, args):
             "Manifest disagrees with channel audit")
     expected = {name: requirements(spec, tex["tier"]) for name, spec in plan["materials"].items()
                 if gate != "Gate3" or spec["kind"] != "hair"}
+    require(tex.get("graphs") and tex["graphs"].keys() == tex["materials"].keys(),
+            "Re-run the texture audit to capture surface fingerprints")
     roles = {name: sorted(rows) for name, rows in tex["materials"].items()}
     require(roles == expected, "Missing or unexpected channel evidence")
     if gate != "Gate3":
@@ -54,6 +76,10 @@ def validate(project, state, args):
                     "The approved texture plan changed after Gate5")
             for entry in previous["reports"] + previous["artifacts"]:
                 verify(entry)
+            selected = read(verify(previous["texture"]))
+            require(selected["graphs"] == tex["graphs"] and selected["materials"] == tex["materials"]
+                    and selected["engine"] == tex["engine"],
+                    "Material or render engine changed since Gate5. Reopen Gate5 and re-render.")
     for item in tex["external"]:
         verify(item)
     if gate == "Gate5":
@@ -74,8 +100,9 @@ def validate(project, state, args):
         require(ref in candidates and driven not in candidates and driven == verify(board["frames"][-1]),
                 "Compare the selected grade directly with the final driven breakdown/07.png")
     if gate == "Gate6":
-        anat = report("anatomy", args.anatomy, "anatomy-v2")
-        phys = report("physics", args.physics, "physics-v2")
+        anat = report("anatomy", args.anatomy, "anatomy-v3")
+        phys = report("physics", args.physics, "physics-v3")
+        require(phys["inventory_sha256"] == state["inventory_sha256"], "Stale physics part roles")
         require(anat["ok"] is True and anat["gate"] == gate and anat["tier"] == tex["tier"]
                 and anat["commercial_game_benchmark_gaps"] is not None
                 and not anat["violations"] and anat["visible_mesh_count"] > 0, "Anatomy audit failed")
@@ -86,11 +113,13 @@ def validate(project, state, args):
         require(Path(anat["blend"]).resolve() == blend == Path(phys["blend_file"]).resolve()
                 and anat["blend_sha256"] == tex["blend"]["sha256"] == phys["blend_sha256"],
                 "Different final blend versions")
+        artifacts.extend(review_warnings(project, args.review, anat, phys))
         for item in state["criteria"]:
             require(item["status"] == "pass" and item["evidence"] and (project / item["evidence"]).is_file(),
                     f"Unverified acceptance criterion: {item['text']}")
+    artifacts.extend([tex["manifest"], tex["blend"], *tex["external"]])
     state.setdefault("texture_approvals", {})[gate] = {
-        "roles": roles, "manifest": tex["manifest"]["sha256"], "artifacts": artifacts,
+        "texture": record(project / args.texture), "roles": roles, "manifest": tex["manifest"]["sha256"], "artifacts": artifacts,
         "reports": [record(project / entry.split("=", 1)[1]) for entry in files],
     }
     return files, media

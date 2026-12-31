@@ -63,7 +63,7 @@
      & $Blender -b --factory-startup --disable-autoexec $Blend --python-exit-code 1 `
        -P .agents/skills/anime-character-pipeline/scripts/scan_bvh_motion.py -- `
        --start 1 --end 253 --exclude-same-collection Hair `
-       --baseline-frame 1 --clearance A01:Head=5.0 A05.Anklet:Body=2.0 `
+       --baseline-frame 1 --clearance Pin:Head=5.0 Anklet:Body=2.0 `
        --strict --out checks/motion_bvh.json
      ```
    - 以首帧固有的结构连接重叠（如脸颈接口、飘带缝入腰头第一排、胸针星坠连接环）为对照，**动作全程新增相交对象组合数必须为 `0`**；同时核查报告输出的 **`baseline_pair_polygon_shifts`（已知连接对象对内部的相交父面集合变化）**，防止“相交总面数同为 102 对、实际换了 12 对位置或穿插加深”的假通过陷阱；贴身刚性/半刚性附着物（额环、腰饰、脚绳、握杖拇指）最近采样距离不得超出悬空阈值。
@@ -96,9 +96,6 @@
 ## 五、 终版总验收核销、真实持握姿态铁律与 HTML 进度站封版（禁止拿阶段门控或 T-Pose 悬浮武器冒充终验！）
 
 在宣布整个角色或返修项目最终完成前，必须执行终验闭环：
-1. **终版工程再次通过 `audit_anatomy_aesthetics.py --strict --commercial-audit`、`audit_physics_readiness.py --strict` 与 [Gate 6 贴图实接](07_texture_production.md) 三项同版终审（防后期炸绑定/删件/半头僵发，并对标商业二游品质！）**：
-   - 封版前必须对**最终交付给用户的那一份主 `.blend` 文件**重跑 `audit_anatomy_aesthetics.py --strict --commercial-audit` 与 `audit_physics_readiness.py --strict`，100% 确认：① **必有部件清单（`part_inventory.json`）零删减**；② **子件零离群半空悬浮**（连额冠旁附属小星也必须有细金属桥或发卡底座真实连接，严禁孤立浮在发外）；③ **双态切换完备且展示姿具备【世界空间真实三维重心韵律】（严防局部骨轴写反与 `0.0°` 僵尸军姿！）**：
-     - **血泪排错警示（第四次测试源码级事故）**：在第四次测试工程（`src/pose.py`）中，Agent 只单独转了一节头骨 `Head`，却把 **`Neck / UpperChest / Chest / Spine / Hips / UpperLeg_L / UpperLeg_R` 全部留成了 `[0.0°, 0.0°, 0.0°]`（实测躯干与下肢最大重心摆角 `== 0.0°`）**，且不同骨架（VRoid / VRM / MMD）局部欧拉轴与世界轴定义迥异，极易出现“局部轴写反”或“脖子与肩膀死板不动、双腿像圆规一样笔直并拢立正”的木偶感！
-     - **展示姿硬性世界坐标验证**：设置 `01_Splash_Showcase` 展示姿态后，必须在**世界坐标系（World Space）**回读验证：**骨盆 `Hips` 具备 `2°–4.5°` 重心侧倾 + `Spine/Chest` 反向微倾形成柔美 S 曲线 + 承重腿与放松腿不对称微屈内聚 + `Neck (35%) + Head (65%)` 联动侧倾使世界正面侧倾角 `world_head_roll_deg` 精确匹配原立绘歪头角度（如 `8°–11°`）**！而切回 `REST` 静置母版时全套长发、飘带与多层蓬裙均自然顺重力垂坠且 100% 物理全覆盖零劈叉；④ 查看 `--commercial-audit` 输出的商业级进阶体检项（包含额冠/前刘海高度与方头盔比、肩带平行背带裤检测、流纱实心粗滚边管检测、硬饰未平滑折面、单 `D` 图假微表面与无收尖钢丝描边）。
-2. **亲自逐张目检最终交付大图全视角（不只看正面！）**：出完终版六视图与特写拼图后，必须亲自读取图像核查**左侧（+X）、右侧（-X）、后斜 45° 与背面**是否出现正面被裁掉的悬浮残片、额冠被白发吞没、后发平切悬崖或袖环浮空。
+1. 同一终版重跑解剖 `--strict --commercial-audit`、物理 `--strict`、[贴图](07_texture_production.md)、[带发面部与逐视角细节检查](08_reference_details.md)。复核全部警告、部件、真实连接、双态切换与漏绑。按原图读取头颈、胸廓、骨盆和支撑腿的世界空间方向，避免用局部 yaw 冒充画面 roll。正立和动态重心都以原设为准。持物时复核接触与穿插。
+2. 主动打开终版六视图、最弱转角与特写，查背面悬浮、遮挡、发根断层、袖口穿插和目标端差异。
 3. **逐条核销 `00_Acceptance/FINAL_ACCEPTANCE.md` 并刷新终版 `progress_hub/index.html`**：每一条在 Gate 00 冻结的终版目标都必须附上对应的终版实测图像或 JSON 报告路径，运行 `update_progress_site.py check-item` 与 `log` 归档完整证据链。

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 import sys
 
@@ -10,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from texture_contract import KINDS, LAYOUT, read, record, requirements, shader_tier, write
-from texture_graph import source, surface, used_materials, render_meshes
+from texture_graph import surface_digest, source, surface, used_materials, render_meshes
 
 
 def pixel_ranges(img, external):
@@ -29,7 +30,7 @@ def pixel_ranges(img, external):
     data.shape = (-1, 4)
     if not np.isfinite(data).all():
         raise ValueError(f"{img.name}: NaN/Inf")
-    return list(zip(data.min(0).tolist(), data.max(0).tolist()))
+    return list(zip(data.min(0).tolist(), data.max(0).tolist())), hashlib.sha256(data).hexdigest()
 
 
 def inspect_material(mat, spec, tier, scene, cache, external, errors):
@@ -94,7 +95,7 @@ def inspect_material(mat, spec, tier, scene, cache, external, errors):
                     raise ValueError("data Alpha requires CHANNEL_PACKED")
                 if img not in cache:
                     cache[img] = pixel_ranges(img, external)
-                ranges = [cache[img]["RGBA".index(c)] for c in component]
+                ranges = [cache[img][0]["RGBA".index(c)] for c in component]
                 for c in component:
                     key = (img.name, c)
                     if key in seen:
@@ -102,7 +103,7 @@ def inspect_material(mat, spec, tier, scene, cache, external, errors):
                     seen[key] = role
                 if mask != "RGB" and any(lo < -1e-5 or hi > 1.00001 for lo, hi in ranges):
                     raise ValueError(f"non-normalized data {ranges}")
-                results.append({"image": img.name, "component": component, "ranges": ranges,
+                results.append({"image": img.name, "pixels_sha256": cache[img][1], "component": component, "ranges": ranges,
                                 "space": space.name, "size": list(img.size), "packed": bool(img.packed_files)})
             flat = all(hi - lo < 1e-6 for row in results for lo, hi in row["ranges"])
             if flat and not (role in {"metal", "rough", "id", "base", "gloss", "ao", "shade"}
@@ -153,7 +154,8 @@ def audit(scene, plan, tier, gate):
             errors.append(f"missing category: {kind}")
     if not rows or not kinds.intersection(needed):
         errors.append("empty character audit")
-    return {"materials": rows, "external": list(external.values()), "violations": errors, "ok": not errors}
+    graphs = {name: surface_digest(mats[name].node_tree, scene) for name in rows}
+    return {"materials": rows, "graphs": graphs, "external": list(external.values()), "violations": errors, "ok": not errors}
 
 
 def main():
