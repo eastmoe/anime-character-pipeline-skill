@@ -1,0 +1,284 @@
+"""Frozen reference features and independent validation of Blender measurements."""
+from __future__ import annotations
+
+import json
+import math
+import re
+from pathlib import Path
+
+from texture_contract import digest, record, verify
+
+STAGES = ("Gate2", "Gate4", "Gate5", "Gate6")
+SIGNATURE = "anime-character-pipeline/details-v1"
+INVENTORY = "00_Acceptance/part_inventory.json"
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def nonempty(value):
+    return isinstance(value, str) and value.strip() == value and bool(value)
+
+
+def number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def read_unique(path):
+    def unique(pairs):
+        obj = {}
+        for key, val in pairs:
+            require(key not in obj, f"Duplicate key: {key}")
+            obj[key] = val
+        return obj
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+
+
+def local(root, name):
+    require(nonempty(name), "Missing evidence path")
+    file = (root / name).resolve(strict=True)
+    require(file.is_relative_to(root) and file.is_file(), f"Outside project or missing: {name}")
+    return file
+
+
+def legacy_match(token, name):
+    # Legacy part family, never an arbitrary substring or internal word.
+    return bool(re.match(re.escape(token) + r"(?=$|[\s._:/•-])", name, re.I))
+
+
+def index(rows):
+    require(isinstance(rows, list), "Expected a list of features")
+    out = {}
+    for row in rows:
+        key = row["id"]
+        require(nonempty(key) and key not in out, f"Missing or duplicate feature: {key}")
+        out[key] = row
+    return out
+
+
+def validate_plan(plan, parts, criterion_count):
+    views = plan["views"]
+    require(isinstance(views, dict) and views, "Missing reference views")
+    for name, view in views.items():
+        require(nonempty(name) and nonempty(view["camera"]) and type(view["frame"]) is int,
+                f"Invalid camera/frame: {name}")
+        tolerance = view.get("tolerance")
+        require((number(tolerance) and 0 <= tolerance < 1 and "unregistered" not in view)
+                or ("tolerance" not in view and nonempty(view.get("unregistered"))),
+                f"{name}: set normalized center tolerance or explain unregistered projection")
+    items = index(plan["items"])
+    require(items and {i["part"] for i in items.values()} == set(parts),
+            "Every locked part must have reference features and vice versa")
+    used = set()
+    for key, item in items.items():
+        require(all(nonempty(item[k]) for k in ("part", "object", "expect", "basis")),
+                f"{key}: specify exact binding, expected appearance and design basis")
+        require(item["kind"] in ("formed", "regular", "surface") and item["view"] in views,
+                f"{key}: bad kind/view")
+        if "shape" in item:
+            require(item["kind"] == "regular" and item["shape"] in ("box", "ellipsoid", "cylinder", "flat"),
+                    f"{key}: invalid regular shape")
+        require(item["due"] in ("Gate2", "Gate4"), f"{key}: invalid geometry deadline")
+        require(type(item["criterion"]) is int and 1 <= item["criterion"] <= criterion_count,
+                f"{key}: unknown final criterion")
+        box = item["box"]
+        require(isinstance(box, list) and len(box) == 4 and all(map(number, box))
+                and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1,
+                f"{key}: expected normalized reference box [left, top, right, bottom]")
+        limit = item["min_visible"]
+        require(number(limit) and 0 < limit <= 1, f"{key}: invalid minimum visible fraction")
+        selectors = [k for k in ("material", "faces") if k in item]
+        require(len(selectors) <= 1 and all(nonempty(item[k]) for k in selectors),
+                f"{key}: ambiguous face selector")
+        binding = (item["object"], item.get("material"), item.get("faces"))
+        require(binding not in used, f"{key}: repeated binding, split instances into face regions")
+        used.add(binding)
+        if "mask_reason" in item:
+            require(nonempty(item["mask_reason"]), f"{key}: explain render mask requirement")
+    require(isinstance(plan["order"], list), "Specify order relationships or []")
+    for link in plan["order"]:
+        a, b = link["before"], link["after"]
+        axis = link["axis"]
+        require(a != b and axis in ("x", "y") and items[a]["view"] == items[b]["view"],
+                f"Invalid reference order: {link}")
+        j = 0 if axis == "x" else 1
+        require(sum(items[a]["box"][j::2]) < sum(items[b]["box"][j::2]),
+                f"Order contradicts reference boxes: {link}")
+    return items
+
+
+def due(plan, gate):
+    return {k: v for k, v in index(plan["items"]).items()
+            if gate != "Gate2" or v["due"] == "Gate2"}
+
+
+def violations(plan, gate, rows):
+    """Recompute verdicts at ingestion, including the direction of asymmetric runs."""
+    items = due(plan, gate)
+    data = index(rows)
+    require(items.keys() == data.keys(), f"{gate}: measured IDs differ from frozen features")
+    errors = []
+    for key, item in items.items():
+        row = data[key]
+        if row.get("error"):
+            errors.append(f"{key}: {row['error']}")
+            continue
+        require(row["object"] == item["object"] and type(row["face_count"]) is int
+                and row["face_count"] > 0, f"{key}: wrong or empty binding")
+        if item["kind"] == "formed" and row["primitive"] is not None:
+            errors.append(f"{key}: unresolved primitive {row['primitive']}")
+        if "shape" in item and row["primitive"] != item["shape"]:
+            errors.append(f"{key}: expected {item['shape']}, found {row['primitive']}")
+        if gate in ("Gate5", "Gate6"):
+            center = row["center"]
+            require(len(center) == 2 and all(number(v) and 0 <= v <= 1 for v in center),
+                    f"{key}: invalid projection")
+            view = plan["views"][item["view"]]
+            if "tolerance" in view:
+                expected = [sum(item["box"][j::2])/2 for j in range(2)]
+                if max(abs(x-y) for x, y in zip(center, expected)) > view["tolerance"]:
+                    errors.append(f"{key}: projected center outside reference tolerance")
+            total, seen = row["projected"], row["visible"]
+            require(type(total) is int and type(seen) is int and 0 <= seen <= total,
+                    f"{key}: invalid visibility")
+            if not total or ("mask_reason" not in item and seen / total < item["min_visible"]):
+                errors.append(f"{key}: visible {seen}/{total}, need {item['min_visible']}")
+    if gate in ("Gate5", "Gate6"):
+        for link in plan.get("order", []):
+            a, b = link["before"], link["after"]
+            if data[a].get("error") or data[b].get("error"):
+                continue
+            axis = 0 if link["axis"] == "x" else 1
+            if data[a]["center"][axis] >= data[b]["center"][axis]:
+                errors.append(f"Reversed or collapsed order: {a}, {b}")
+    return errors
+
+
+def image_info(path, mask=False):
+    from PIL import Image
+    with Image.open(path) as im:
+        im.load()
+        require(im.width > 1 and im.height > 1, f"Empty image: {path}")
+        if mask:
+            require(im.mode in ("1", "L"), f"Expected grayscale mask: {path}")
+            binary = im.convert("L")
+            require(not any(binary.histogram()[1:255]), f"Expected binary ID mask: {path}")
+            return binary
+        rgba = im.convert("RGBA")
+        require(rgba.getchannel("A").getbbox() and any(lo != hi for lo, hi in rgba.getextrema()),
+                f"Blank image: {path}")
+        import hashlib
+        return hashlib.sha256(rgba.tobytes()).digest()
+
+
+def check_masks(paths, minimum, measurement):
+    from PIL import ImageChops
+    require(paths[0] != paths[1], "Supply separate isolated and visible masks")
+    solo, scene = [image_info(p, True) for p in paths]
+    require(solo.size == scene.size == tuple(measurement["resolution"]),
+            "Mask resolution differs from audit view")
+    require(not ImageChops.subtract(scene, solo).getbbox(),
+            "Visible mask must be a subset of isolated mask")
+    bounds = solo.getbbox()
+    require(bounds and solo.histogram()[0], "Empty or solid mask")
+    l, t, r, b = measurement["bbox"]
+    require(bounds[0] >= l-1 and bounds[1] >= t-1 and bounds[2] <= r+1 and bounds[3] <= b+1,
+            "Mask outside projected region")
+    total = solo.histogram()[255]
+    require(total and scene.histogram()[255] / total >= minimum, "Insufficient mask visibility")
+
+
+def load_lock(root, state):
+    lock = local(root, INVENTORY)
+    require(digest(lock) == state.get("inventory_sha256"), "Missing/changed lock, run lock-parts")
+    frozen = read_unique(lock)
+    require(frozen["required_parts"] == state["required_parts"], "Different part inventory")
+    ref = local(root, state["meta"]["master_ref"])
+    require(digest(ref) == frozen["reference_sha256"], "Reference changed since lock")
+    validate_plan(frozen["plan"], frozen["required_parts"], len(state["criteria"]))
+    return frozen["plan"]
+
+
+def review_roles(item, gate):
+    roles = ["clay", "angle"] if gate in ("Gate2", "Gate4", "Gate6") else []
+    if gate in ("Gate5", "Gate6"):
+        roles.append("beauty")
+        if "mask_reason" in item:
+            roles.extend(["solo_mask", "scene_mask"])
+    return roles
+
+
+def review_rows(items, notes):
+    reviews = index(notes["reviews"])
+    require(items.keys() == reviews.keys(), "Expected one review per due feature")
+    observations = set()
+    for key, row in reviews.items():
+        require(row["status"] == "pass" and nonempty(row["observation"]),
+                f"{key}: unverified feature")
+        note = "".join(row["observation"].casefold().split())
+        require(note not in {"pass", "ok", "通过", "合格", "一致", "无", "符合"} and note not in observations,
+                f"{key}: generic or duplicated observation")
+        observations.add(note)
+    return reviews
+
+
+def check_criterion(root, state, criterion, path):
+    """Do not show a visual requirement as passed on the strength of a contact report."""
+    plan = load_lock(root, state)
+    items = index(plan["items"])
+    file = local(root, path)
+    if any(item["criterion"] == criterion for item in items.values()):
+        notes = read_unique(file)
+        require(notes.get("gate") == "Gate6" and notes.get("inventory_sha256") == state["inventory_sha256"],
+                "Criterion must cite the Gate6 detail review for this inventory")
+        reviews = review_rows(items, notes)
+        for key, item in items.items():
+            if item["criterion"] == criterion:
+                for role in review_roles(item, "Gate6"):
+                    local(root, reviews[key][role])
+
+
+def validate_detail(root, state, args, plan):
+    gate = args.gate
+    items = due(plan, gate)
+    if not items:
+        return []
+    require(args.details and args.review, f"{gate} requires --details and --review")
+    probe, review = local(root, args.details), local(root, args.review)
+    data, notes = read_unique(probe), read_unique(review)
+    require(data["audit_signature"] == SIGNATURE and data["gate"] == gate
+            and data["inventory_sha256"] == state["inventory_sha256"], "Wrong gate or stale inventory")
+    blend = verify(data["blend"])
+    require(blend.is_relative_to(root) and blend.suffix.lower() == ".blend", "Invalid detail blend")
+    if gate != "Gate2":
+        require(data["blend"] == read_unique(local(root, args.texture))["blend"],
+                "Detail and texture audits must use the same blend")
+    errors = violations(plan, gate, data["rows"])
+    require(not errors and data["ok"] is True, f"Detail audit failed: {errors}")
+    require(notes["probe_sha256"] == digest(probe) and notes["gate"] == gate
+            and notes["inventory_sha256"] == state["inventory_sha256"], "Review belongs to another probe")
+    reviews = review_rows(items, notes)
+    evidence = {probe, review, blend}
+    images = {image_info(local(root, state["meta"]["master_ref"]))}
+    measured = index(data["rows"])
+    for key, item in items.items():
+        row = reviews[key]
+        paths = {}
+        for role in review_roles(item, gate):
+            file = paths[role] = local(root, row[role])
+            if not role.endswith("_mask"):
+                fingerprint = image_info(file)
+                require(fingerprint not in images, f"{key}: reused reference or detail image")
+                images.add(fingerprint)
+            evidence.add(file)
+        if "solo_mask" in paths:
+            check_masks([paths["solo_mask"], paths["scene_mask"]], item["min_visible"], measured[key])
+    if gate == "Gate6":
+        for i in {item["criterion"] for item in items.values()}:
+            require(local(root, state["criteria"][i-1]["evidence"]) == review,
+                    f"Criterion {i} must cite this detail review")
+        evidence.update(local(root, c["evidence"]) for c in state["criteria"])
+    state.setdefault("detail_approvals", {})[gate] = [record(p) for p in sorted(evidence)]
+    return [f"details={args.details}", f"review={args.review}"]

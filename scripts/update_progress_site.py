@@ -21,6 +21,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from texture_evidence import validate
+from detail_contract import (INVENTORY, STAGES, check_criterion, image_info, load_lock, local, read_unique,
+                             require, validate_detail, validate_plan)
+from texture_contract import digest, verify
 
 DEFAULT_GATES: list[dict[str, str]] = [
     {"id": "Gate00", "name": "Gate 00 · 深度访谈与契约【Hard Stop】", "desc": "不限题量零超时访谈、比例×着色×精度轴、工具链与终版契约冻结"},
@@ -91,6 +94,7 @@ def render_final_acceptance_md(state: dict[str, Any]) -> str:
         f"| **末期头发/衣服物理与双态方案** *(Gate 6 统一处理)* | `{meta.get('physics_tier', 'Tier-Realtime (弹簧骨+碰撞体+Head→Spine防扫臂) + 重力静置/立绘飞发双态解耦')}` |",
         f"| **最终交付载体与运行环境** | `{meta['target_runtime']}` |",
         f"| **必有部件防删清单锁 (`part_inventory.json`)** | `{', '.join(state.get('required_parts') or []) or '待 Gate 0 冻结 (lock-parts)'}` |",
+        f"| **原画细节清单** | [逐项要求]({INVENTORY.split('/')[-1]}) · {state.get('feature_count', 0)} 项 |",
         f"| **核心参考立绘** | `{meta.get('master_ref') or '待登记'}` |",
         f"| **契约冻结时间** | `{meta['created_at']}` |",
         f"| **最近同步时间** | `{meta['updated_at']}` |",
@@ -418,6 +422,68 @@ def load_state(project_dir: Path) -> dict[str, Any]:
     return json.loads(state_path.read_text(encoding="utf-8"))
 
 
+def reopen(state, gate, include=True):
+    gates = state["gates"]
+    start = next(i for i, g in enumerate(gates) if g["id"] == gate)
+    for g in gates[start + (0 if include else 1):]:
+        for key in ("texture_approvals", "detail_approvals"):
+            state.get(key, {}).pop(g["id"], None)
+        if g["status"] == "done":
+            g["status"] = "pending"
+    if gate != "Gate6" or include:
+        for item in state["criteria"]:
+            if item["status"] == "pass" and item.get("detail_verified"):
+                item.update(status="pending", detail_verified=False)
+
+
+def complete(project, state, args):
+    gate = args.gate
+    if gate == "Gate00":
+        return
+    ids = [g["id"] for g in state["gates"]]
+    prior = state["gates"][ids.index(gate)-1]
+    require(prior["status"] == "done", prior["id"] + " must be done first")
+    plan = load_lock(project, state)
+    for earlier in STAGES:
+        if ids.index(earlier) >= ids.index(gate):
+            break
+        if earlier == "Gate2" and not any(i["due"] == earlier for i in plan["items"]):
+            continue
+        entries = state.get("detail_approvals", {}).get(earlier)
+        require(entries, f"Revalidate {earlier} detail evidence")
+        for entry in entries:
+            verify(entry)
+    if gate in {"Gate3", "Gate4", "Gate5", "Gate6"}:
+        files, media = validate(project, state, args)
+        args.file.extend(files)
+        args.media.extend(media)
+    if gate in STAGES:
+        args.file.extend(validate_detail(project, state, args, plan))
+    if gate == "Gate6":
+        for item in plan["items"]:
+            state["criteria"][item["criterion"]-1]["detail_verified"] = True
+
+
+def recheck_on_build(project, state):
+    """Reopen stale approvals before displaying a previously successful delivery."""
+    for g in state["gates"]:
+        gate = g["id"]
+        if gate == "Gate00" or g["status"] != "done":
+            continue
+        try:
+            if gate == "Gate0":
+                load_lock(project, state)
+            for entry in state.get("detail_approvals", {}).get(gate, []):
+                verify(entry)
+            texture = state.get("texture_approvals", {}).get(gate, {})
+            for entry in texture.get("reports", []) + texture.get("artifacts", []):
+                verify(entry)
+        except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+            reopen(state, gate)
+            sync_outputs(project, state)
+            raise SystemExit(f"[BLOCKED: {gate}] stale evidence, reopened: {exc}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -449,7 +515,10 @@ def main() -> int:
 
     p_parts = sub.add_parser("lock-parts", help="Freeze canonical part tokens into 00_Acceptance/part_inventory.json to prevent silent part deletion")
     p_parts.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
-    p_parts.add_argument("--parts", nargs="+", required=True, help="Required mesh part tokens/prefixes (e.g. C01 C02 C03 C06 A01 A05 A07)")
+    p_parts.add_argument("--parts", nargs="+", required=True, help="Unique part families in the detail plan")
+    p_parts.add_argument("--details", required=True, help="Reference detail plan JSON relative to project")
+    p_parts.add_argument("--reason", help="Required for changing a frozen inventory. Reopens Gate0 onward")
+    p_parts.add_argument("--master-ref", help="Register the original or a design baseline for a legacy project")
 
     p_log = sub.add_parser("log", help="Append stage milestone/iteration log and refresh HTML site")
     p_log.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
@@ -460,7 +529,7 @@ def main() -> int:
     p_log.add_argument("--metric", nargs="*", default=[], help="Key=Value metrics (e.g. UV重叠=0 帧相交=0)")
     p_log.add_argument("--media", nargs="*", default=[], help="Label=RelPath or RelPath images/videos to showcase")
     p_log.add_argument("--file", nargs="*", default=[], help="Label=RelPath deliverable files/reports")
-    for name in ("texture", "breakdown", "grades", "parity", "anatomy", "physics"):
+    for name in ("texture", "breakdown", "grades", "parity", "anatomy", "physics", "details", "review"):
         p_log.add_argument("--" + name, help=f"Project-relative {name} report JSON for stage completion")
 
     p_chk = sub.add_parser("check-item", help="Update a Final Acceptance Contract item status and evidence")
@@ -545,12 +614,30 @@ def main() -> int:
 
     if args.cmd == "lock-parts":
         tokens = sorted({p.strip() for p in args.parts if p.strip()})
+        try:
+            require(len(tokens) == len(args.parts), "Empty/duplicate part family")
+            if args.master_ref:
+                state["meta"]["master_ref"] = args.master_ref
+            ref = local(project_dir, state["meta"]["master_ref"])
+            image_info(ref)
+            plan = read_unique(local(project_dir, args.details))
+            items = validate_plan(plan, tokens, len(state["criteria"]))
+            inv_path = project_dir / INVENTORY
+            if inv_path.exists():
+                require(args.reason and args.reason.strip(), "Changing a lock requires --reason")
+                backup = inv_path.with_name(f"part_inventory.{digest(inv_path)}.json")
+                if not backup.exists():
+                    backup.write_bytes(inv_path.read_bytes())
+            frozen = dict(locked_at=now_iso(), required_parts=tokens, plan=plan,
+                          reference_sha256=digest(ref), reason=args.reason)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise SystemExit(f"[BLOCKED: lock-parts] {exc}")
+        reopen(state, "Gate0")
+        for item in state["criteria"]:
+            item.update(status="pending", evidence="", note="")
         state["required_parts"] = tokens
-        inv_path = project_dir / "00_Acceptance" / "part_inventory.json"
-        atomic_write(
-            inv_path,
-            json.dumps({"locked_at": now_iso(), "required_parts": tokens}, indent=2, ensure_ascii=False),
-        )
+        atomic_write(inv_path, json.dumps(frozen, indent=2, ensure_ascii=False))
+        state.update(inventory_sha256=digest(inv_path), feature_count=len(items))
         sync_outputs(project_dir, state)
         print(f"[OK] Locked {len(tokens)} canonical parts in {inv_path}")
         return 0
@@ -560,22 +647,16 @@ def main() -> int:
         if args.gate.lower() not in known:
             raise SystemExit(f"Unknown gate: {args.gate}")
         args.gate = known[args.gate.lower()]
-        if args.gate_status == "done" and args.gate in {"Gate3", "Gate4", "Gate5", "Gate6"}:
+        if args.gate_status == "done":
             try:
-                files, media = validate(project_dir, state, args)
+                complete(project_dir, state, args)
             except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
                 raise SystemExit(f"[BLOCKED: {args.gate}] {exc}")
-            args.file.extend(files)
-            args.media.extend(media)
         if args.gate_status:
+            reopen(state, args.gate, include=args.gate_status != "done")
             for g in state["gates"]:
                 if g["id"].lower() == args.gate.lower():
                     g["status"] = args.gate_status
-                    if args.gate in {"Gate2", "Gate3", "Gate4", "Gate5"}:
-                        for later in state["gates"][state["gates"].index(g)+1:]:
-                            state.get("texture_approvals", {}).pop(later["id"], None)
-                            if later["status"] == "done":
-                                later["status"] = "pending"
                     break
         state["logs"].append(
             {
@@ -605,11 +686,14 @@ def main() -> int:
             target = hits[0]
         else:
             raise SystemExit("Provide --index or --match")
-        if args.status != "pass" or (args.evidence and args.evidence != target.get("evidence")):
-            for gate in state["gates"]:
-                if gate["id"] == "Gate6" and gate["status"] == "done":
-                    gate["status"] = "pending"
-                    state.get("texture_approvals", {}).pop("Gate6", None)
+        if args.status == "pass":
+            try:
+                check_criterion(project_dir, state, state["criteria"].index(target)+1,
+                                args.evidence or target["evidence"])
+            except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
+                raise SystemExit(f"[BLOCKED: check-item] {exc}")
+        if any(g["id"] == "Gate6" and g["status"] == "done" for g in state["gates"]):
+            reopen(state, "Gate6")
         target["status"] = args.status
         if args.evidence:
             target["evidence"] = args.evidence
@@ -620,6 +704,7 @@ def main() -> int:
         return 0
 
     if args.cmd == "build":
+        recheck_on_build(project_dir, state)
         sync_outputs(project_dir, state)
         print(f"[OK] Rebuilt FINAL_ACCEPTANCE.md, PROJECT_LOG.md, and progress_hub/index.html")
         return 0

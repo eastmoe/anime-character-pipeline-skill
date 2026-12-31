@@ -79,8 +79,9 @@ def validate(project, state, args):
         require(anat["ok"] is True and anat["gate"] == gate and anat["tier"] == tex["tier"]
                 and anat["commercial_game_benchmark_gaps"] is not None
                 and not anat["violations"] and anat["visible_mesh_count"] > 0, "Anatomy audit failed")
-        require(state.get("required_parts") and set(state["required_parts"]) <= set(anat["required_parts"]),
-                "Missing part inventory")
+        require(state.get("required_parts") and set(state["required_parts"]) <= set(anat["required_parts"])
+                and anat.get("inventory_sha256") == state["inventory_sha256"],
+                "Missing or stale part inventory")
         require(phys["status"] in ("PASS", "WARN") and not phys["hard_failures"], "Physics audit failed")
         require(Path(anat["blend"]).resolve() == blend == Path(phys["blend_file"]).resolve()
                 and anat["blend_sha256"] == tex["blend"]["sha256"] == phys["blend_sha256"],

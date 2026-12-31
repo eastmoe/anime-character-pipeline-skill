@@ -92,11 +92,17 @@ $Gate = 'Gate3'   # 依当前关卡分别取 Gate3、Gate4、Gate5、Gate6
 $Report = "checks/$Gate-texture.json"
 & $Blender -b --factory-startup --disable-autoexec $Blend --python-exit-code 1 -P "$S/audit_texture_channels.py" -- --gate $Gate --manifest 00_Acceptance/textures.json --strict --out $Report
 if ($LASTEXITCODE) { throw '贴图审计失败' }
-# Gate 3 通过；Gate 4 还须先等五向确认
+# Gate 4 还须按 08 实测、完成五向复核并填写复核表
+$DetailArgs = @()
+if ($Gate -eq 'Gate4') {
+  $DetailArgs = @('--details','checks/Gate4-details.json','--review','checks/Gate4-review.json')
+}
 if ($Gate -in 'Gate3','Gate4') {
-  & $Py "$S/update_progress_site.py" log --gate $Gate --gate-status done --title "逐通道实接复核" --texture $Report
+  & $Py "$S/update_progress_site.py" log --gate $Gate --gate-status done --title "逐通道实接复核" --texture $Report @DetailArgs
 }
 ```
+
+Gate 4、5、6 先按 [08](08_reference_details.md) 使用当关同版工程生成细节报告并填写读图记录。下列文件名按实际路径调整。
 
 Gate 5 先按 [06](06_qa_handoff_and_film.md) 运行 `check_render_grades.py --grades A.png B.png C.png`，加目标 ROI 和 `--strict --out checks/grades.json`。选档后将滑块恢复到选定值并保存，重跑 Gate 5 贴图审计。最终展板的第 7 张直接作为驱动复渲图，A/B/C 必须与第 7 张同机位、同尺寸、同灯光后期和 PNG 8 位 RGBA 输出设置。白色暗部按适用区域另测。以下命令中的展板目录必须为新路径。
 
@@ -106,13 +112,13 @@ if ($LASTEXITCODE) { throw '分层渲染失败' }
 # 以用户选中 B 档为例
 & $Py "$S/check_render_grades.py" --parity B.png checks/final_layers/07.png --max-diff 0 --strict --out checks/parity.json
 if ($LASTEXITCODE) { throw '选档复渲不一致' }
-& $Py "$S/update_progress_site.py" log --gate Gate5 --gate-status done --title "材质封版" --texture checks/Gate5-texture.json --breakdown checks/final_layers/breakdown.json --grades checks/grades.json --parity checks/parity.json
+& $Py "$S/update_progress_site.py" log --gate Gate5 --gate-status done --details checks/Gate5-details.json --review checks/Gate5-review.json --title "材质封版" --texture checks/Gate5-texture.json --breakdown checks/final_layers/breakdown.json --grades checks/grades.json --parity checks/parity.json
 ```
 
 Gate 6 在同一终版工程重跑贴图、解剖（`--gate Gate6 --shader-tier Tier-Micro --strict --commercial-audit`，平涂改为 `Tier-Cel`）和物理审计，按 [06](06_qa_handoff_and_film.md) 完成全帧 BVH、目标端复核及全部 `check-item` 实测证据核销。报告路径相对工程根目录，严禁混用旧版。
 
 ```powershell
-& $Py "$S/update_progress_site.py" log --gate Gate6 --gate-status done --title "终版核销" --texture checks/Gate6-texture.json --anatomy checks/anatomy_audit.json --physics checks/physics_audit.json
+& $Py "$S/update_progress_site.py" log --gate Gate6 --gate-status done --details checks/Gate6-details.json --review checks/Gate6-review.json --title "终版核销" --texture checks/Gate6-texture.json --anatomy checks/anatomy_audit.json --physics checks/physics_audit.json
 ```
 
-旧项目从 Gate 3 补齐逐关证据。不得删去上关已验材质或职责；Gate 5 至 Gate 6 保留选档原图、七阶段全图和报告，沿用同一份已验清单，变更须回到受影响的最早一关复核。重开或重签 Gate 2–5 后，下游已完成状态退回待验。局部审查与非角色任务不执行整角 `done`。
+旧项目按 [08](08_reference_details.md) 迁移并补齐逐关证据。不得删去上关已验材质或职责；Gate 5 至 Gate 6 保留选档原图、七阶段全图和报告，沿用同一份已验清单，变更须回到受影响的最早一关复核。重开或重签 Gate 2–5 后，下游已完成状态退回待验。局部审查与非角色任务不执行整角 `done`。

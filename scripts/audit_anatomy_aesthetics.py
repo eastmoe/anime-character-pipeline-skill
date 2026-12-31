@@ -34,7 +34,9 @@ from typing import Any
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from texture_graph import surface, data_image
+from texture_graph import surface, data_image, render_meshes
+from detail_contract import legacy_match, read_unique
+from audit_details import visible_objects
 from texture_contract import digest
 import numpy as np
 from mathutils import Vector
@@ -178,22 +180,14 @@ def audit_uv_vertex_color_and_poly_budget(
     }
 
 
-def discover_part_inventory(blend_path: str) -> list[str]:
+def inventory_path(blend_path: str) -> Path | None:
     if not blend_path:
-        return []
-    cur = Path(blend_path).resolve().parent
-    for _ in range(4):
+        return None
+    for cur in Path(blend_path).resolve().parents:
         cand = cur / "00_Acceptance" / "part_inventory.json"
         if cand.is_file():
-            try:
-                data = json.loads(cand.read_text(encoding="utf-8-sig"))
-                return [str(x).strip() for x in (data.get("required_parts") or []) if str(x).strip()]
-            except Exception:
-                return []
-        if cur.parent == cur:
-            break
-        cur = cur.parent
-    return []
+            return cand
+    return None
 
 
 def audit_hair_garment_and_attachment_integrity(
@@ -202,6 +196,7 @@ def audit_hair_garment_and_attachment_integrity(
     required_parts: list[str],
     max_float_gap_m: float = 0.045,
     max_skirt_flare_deg: float = 42.0,
+    bindings: dict | None = None,
 ) -> dict[str, Any]:
     """Catch mid-skull cliff hair, raw unsmoothed origami hair strips, AddShader white-blob hair,
     >42-deg flying-saucer skirts, detached mid-air subparts (>45mm), and deleted canonical parts.
@@ -323,10 +318,16 @@ def audit_hair_garment_and_attachment_integrity(
                 floating_meshes.append(f"{name}(gap={round(best_d * 1000.0, 1)}mm)")
 
     # 4. Canonical part inventory anti-deletion check
-    visible_names_low = [o.name.lower() for o in char_meshes]
-    missing_parts = [
-        tok for tok in required_parts if not any(tok.lower() in vname for vname in visible_names_low)
-    ]
+    names = {o.name for o in char_meshes if o.visible_camera and len(o.data.polygons)}
+    names.update(o.name for o in visible_objects(bpy.context.view_layer.layer_collection)
+                 if o.type != "MESH" and not is_env_mesh(o))
+    missing_parts = []
+    for token in required_parts:
+        targets = (bindings or {}).get(token)
+        if targets:
+            missing_parts.extend(sorted(targets - names))
+        elif not any(legacy_match(token, name) for name in names):
+            missing_parts.append(token)
 
     return {
         "z_crown_m": round(z_crown, 4),
@@ -964,10 +965,16 @@ def main() -> int:
     args = parser.parse_args(argv)
 
     scene = bpy.context.scene
-    meshes = [o for o in scene.objects if is_visible_mesh(o)]
-
-    auto_parts = discover_part_inventory(bpy.data.filepath)
-    if auto_parts and args.gate in ("Gate1", "Gate1.5", "Gate2", "Gate3"):
+    meshes = [o for o in render_meshes(scene) if not all(c.name.startswith("ZZ_") for c in o.users_collection)]
+    lock = inventory_path(bpy.data.filepath)
+    inventory = read_unique(lock) if lock else {}
+    auto_parts = inventory["required_parts"] if lock else []
+    early = args.gate in ("Gate1", "Gate1.5", "Gate2", "Gate3")
+    bindings = {}
+    for item in inventory.get("plan", {}).get("items", []):
+        if not early or item["due"] == "Gate2":
+            bindings.setdefault(item["part"], set()).add(item["object"])
+    if auto_parts and early:
         if not any(token.strip() for token in args.require_parts):
             parser.error("Use --require-parts for components due at this stage")
         auto_parts = []
@@ -983,6 +990,7 @@ def main() -> int:
         required_parts=req_parts,
         max_float_gap_m=args.max_float_gap_mm / 1000.0,
         max_skirt_flare_deg=args.max_skirt_flare_deg,
+        bindings=bindings,
     )
     shader_info = inspect_render_and_skin_shaders(scene, meshes)
     bust_visor_info = audit_proportion_bust_and_visor_gap(meshes, bpy.data.filepath)
@@ -1088,6 +1096,7 @@ def main() -> int:
         "blend": bpy.data.filepath,
         "blend_sha256": digest(bpy.data.filepath) if bpy.data.filepath else None,
         "gate": args.gate, "tier": args.shader_tier, "required_parts": req_parts,
+        "inventory_sha256": digest(lock) if lock else None,
         "visible_mesh_count": len(meshes),
         "max_evaluated_triangles_budget": args.max_tris,
         "latlong_gaussian_fake_heads": fake_heads,

@@ -25,7 +25,9 @@ def exercise(root, blender):
         run(sys.executable, S / "update_progress_site.py", *args, **kwargs)
 
     def log(gate, *args, **kwargs):
-        site("log", "--gate", gate, "--gate-status", "done", "--title", "test", *args, **kwargs)
+        extra = (["--details", gate+"-probe.json", "--review", gate+"-review.json"]
+                 if gate in ("Gate2", "Gate4", "Gate5", "Gate6") else [])
+        site("log", "--gate", gate, "--gate-status", "done", "--title", "test", *extra, *args, **kwargs)
 
     def grade(*args, **kwargs):
         run(sys.executable, S / "check_render_grades.py", "--strict", *args, **kwargs)
@@ -34,13 +36,40 @@ def exercise(root, blender):
         run(blender, "-b", "--factory-startup", "--disable-autoexec", "fixture.blend",
             "--python-exit-code", "1", "-P", S / script, "--", "--strict", *args, **kwargs)
 
+    def picture(name, seed):
+        img = Image.new("RGB", (16, 16), "white")
+        img.putpixel((1, 1), (seed, 0, 0))
+        img.save(root / name)
+
+    picture("master.png", 1)
+    spec = dict(id="coat", part="C01", object="C01_Coat", criterion=1, box=[0, 0, 1, 1],
+                expect="Square test block", basis="Fixture is a cube", kind="regular",
+                view="hero", due="Gate2", min_visible=.25)
+    details = dict(items=[spec], views={"hero":dict(camera="Camera", frame=1, tolerance=.08)}, order=[])
+    (root/"details.json").write_text(json.dumps(details))
     site("init", "--title", "Test", "--proportion", "test", "--shader-tier", "Tier-Micro (test)",
-         "--target-runtime", "Cycles", "--criteria", "test")
-    site("lock-parts", "--parts", "C01")
+         "--target-runtime", "Cycles", "--criteria", "test", "--master-ref", "master.png")
+    log("Gate0", fail="BLOCKED")
+    site("lock-parts", "--parts", "C01", "--details", "details.json")
+    for gate in ("Gate0", "Gate1", "Gate1.5"):
+        log(gate)
     run(blender, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
         "-P", BASE / "tests/texture_fixture.py", "--", root)
     for gate in ("Gate3", "Gate4", "Gate5", "Gate6"):
         audit("audit_texture_channels.py", "--gate", gate, "--manifest", "plan.json", "--out", gate+".json")
+    for gate in ("Gate2", "Gate4", "Gate5", "Gate6"):
+        review = root / (gate+"-review.json")
+        run(blender, "-b", "--factory-startup", "--disable-autoexec", "fixture.blend",
+            "--python-exit-code", "1", "-P", S/"audit_details.py", "--", "--gate", gate,
+            "--out", gate+"-probe.json", "--draft", review)
+        draft = json.loads(review.read_text(encoding="utf-8"))
+        item = draft["reviews"][0]
+        item.update(status="pass", observation="Test block preserves its corners")
+        for i, role in enumerate(("clay", "angle", "beauty")):
+            if role in item:
+                item[role] = gate+"-"+role+".png"
+                picture(item[role], i+10*int(gate[-1]))
+        review.write_text(json.dumps(draft))
     log("Gate3", "--texture", "Gate3.json", fail="Gate2 must be done")
     log("Gate2")
     log("Gate3", fail="Missing --texture")
@@ -73,16 +102,50 @@ def exercise(root, blender):
     audit("audit_physics_readiness.py", "--out", "phys.json")
     final = ["--texture", "Gate6.json", "--anatomy", "anat.json", "--physics", "phys.json"]
     log("Gate6", *final, fail="Unverified acceptance")
-    site("check-item", "--index", "1", "--status", "pass", "--evidence", "layers/board.png")
+    site("check-item", "--index", "1", "--status", "pass", "--evidence", "phys.json", fail="must cite")
+    site("check-item", "--index", "1", "--status", "pass", "--evidence", "Gate5-review.json", fail="must cite")
     image = root / "layers/01.png"
     before = image.read_bytes()
     image.write_bytes(before + b"changed")
     log("Gate6", *final, fail="Changed evidence")
     image.write_bytes(before)
+    site("check-item", "--index", "1", "--status", "pass", "--evidence", "Gate6-review.json")
+    review = root/"Gate6-review.json"
+    clean = review.read_bytes()
+    for changes, reason in [
+        ({"status": "pending"}, "unverified feature"),
+        ({"observation": "ok"}, "generic or duplicated"),
+        ({"clay": "Gate6-angle.png"}, "reused reference or detail image"),
+        ({"beauty": "master.png"}, "reused reference or detail image"),
+    ]:
+        draft = json.loads(clean)
+        draft["reviews"][0].update(changes)
+        review.write_text(json.dumps(draft))
+        log("Gate6", *final, fail=reason)
+    review.write_bytes(clean)
+    for name in ("master.png", "Gate5-beauty.png", "00_Acceptance/part_inventory.json",
+                 "Gate6-probe.json", "fixture.blend"):
+        file = root/name
+        original = file.read_bytes()
+        file.write_bytes(original + b" ")
+        log("Gate6", *final, fail="BLOCKED")
+        file.write_bytes(original)
+    log("Gate6", *final)
+    site("build")
+    review.write_bytes(clean+b" ")
+    site("build", fail="stale evidence")
+    review.write_bytes(clean)
+    log("Gate6", *final, fail="Unverified acceptance")
+    site("check-item", "--index", "1", "--status", "pass", "--evidence", "Gate6-review.json")
     log("Gate6", *final)
     log("Gate4", "--texture", "Gate4.json")
     state = json.loads((root / "00_Acceptance/project_state.json").read_text(encoding="utf-8"))
     assert [g["status"] for g in state["gates"][-2:]] == ["pending", "pending"]
+    site("lock-parts", "--parts", "C01", "--details", "details.json", fail="requires --reason")
+    site("lock-parts", "--parts", "C01", "--details", "details.json", "--reason", "recheck")
+    state = json.loads((root / "00_Acceptance/project_state.json").read_text(encoding="utf-8"))
+    assert not state["detail_approvals"] and not state["texture_approvals"]
+    assert all(g["status"] == "pending" for g in state["gates"][1:])
     print("PASS: texture contracts, activity, rendering, grades, evidence and rollback")
 
 

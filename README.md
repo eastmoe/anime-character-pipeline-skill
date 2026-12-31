@@ -20,7 +20,8 @@ anime-character-pipeline/
 │   ├── 04_ai_tex_and_npr_shaders.md  # 审美分层制造、双轨烘焙 (Emit/cQI)、Tier-Cel/Micro 着色与场景/水体
 │   ├── 05_hair_and_dynamics.md       # 自包含六铁律薄发、末期“重力静置↔立绘飞发”双态解耦与三档物理 (SpringBone/代理笼/NeDO)
 │   ├── 06_qa_handoff_and_film.md     # 跨会话接手首检、A/B/C 梯度停顿封版、物理完备性+全帧 BVH、MMD/VMD 与成片解码
-│   └── 07_texture_production.md      # 多通道分层制作、角色实接与七阶段渲染验收
+│   ├── 07_texture_production.md      # 多通道分层制作、角色实接与七阶段渲染验收
+│   └── 08_reference_details.md       # 原画逐项冻结、局部曲面与可见性、读图复验
 └── scripts/                          # 只读探针、双态物理审计、像素对齐/射线穿透诊断、硬门控与进度站同步脚本
 ```
 
@@ -28,6 +29,7 @@ anime-character-pipeline/
 
 | 脚本 | 用途 |
 | :--- | :--- |
+| `scripts/audit_details.py` | [原画细节验收](references/08_reference_details.md)。按实例和面区检查绑定、规则基元、遮挡与排列，输出读图复核草稿。旧清单需要迁移 |
 | `scripts/update_progress_site.py` | 冻结 `FINAL_ACCEPTANCE.md`（开放式不限题量零超时访谈、`lock-parts` 必有部件防删清单锁、可选 `Strict-PixelAlign` 档位）、`PROJECT_LOG.md` 与离线 HTML 进度站 |
 | `scripts/audit_anatomy_aesthetics.py` | 全阶段解剖/拓扑/发型/装配硬门控 + `--commercial-audit` 商业二游对标体检：一票否决高斯假脸、球管断肢、无指甲、半脑勺平切悬崖发、无平滑法线折纸发、`Add Shader` 死白过曝发、`>42°` 飞碟裙、`>45mm` 半空悬浮子件与删件作弊；并可诊断对标《纳西妲/伊洛伊/尤诺/夜希》的迪斯科未平滑硬饰、单张 `D` 图假微表面与无混染无收尖钢丝描边 |
 | `scripts/check_face_likeness.py` | Gate 1.5 面部神态核验：生成“原画｜50%红青边缘叠图｜3D渲染”三联展板，定量拦截正面脏灰 3D 阴影、高饱和浓腮红与死黑浓妆眼线 |

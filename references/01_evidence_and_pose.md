@@ -151,8 +151,8 @@
      4. **半透明流纱/飘带（`C07`）**：纵向悬垂折痕道数（`2–3` 道柔褶）、尾端切口形状（斜燕尾/尖收薄边 vs 钝圆头）及边缘是否有不透明滚边（轻纱严禁乱加粗白实心圆管滚边！）；
      5. **立绘展示姿重心与头颈侧倾角**：原画头颈在画面平面内的真实**侧倾角 `Roll`（歪头度数）**、骨盆与胸廓反向 S 倾角及承重腿/放松腿主次关系。
 3. **冻结《必有部件防删清单锁（Part Inventory Lock）》**：
-   - 完成上述核对表后，必须立即调用 `update_progress_site.py lock-parts --parts C01 C02 C03 C06 A01 A02 A05 A07 ...` 将所有核定必有部件前缀/标识冻结写入 `00_Acceptance/part_inventory.json`。
-   - **反删件作弊死命令**：在 Gate 4 / Gate 6 遇到飘带、手腕蝴蝶结或长纱带动态穿模时，**只允许修骨骼权重、碰撞体与静止净空，绝对禁止调用 `bpy.data.objects.remove()` 或隐藏渲染把部件偷偷删掉来骗取 `scan_bvh_motion.py` 的 `0 穿模` 绿灯**！（`audit_anatomy_aesthetics.py` 会自动读取 `part_inventory.json`，少一件直接判 FAIL）。
+   - 按 [08 原画局部还原](08_reference_details.md) 用原画逐区建立特征表。运行 `update_progress_site.py lock-parts --parts C01 A01 --details details.json`（替换为实际部件）。每个部件绑定确切的实例和面区，写入 `00_Acceptance/part_inventory.json`。
+   - **反删件作弊死命令**：在 Gate 4 / Gate 6 遇到飘带、手腕蝴蝶结或长纱带动态穿模时，**只允许修骨骼权重、碰撞体与静止净空，绝对禁止调用 `bpy.data.objects.remove()` 或隐藏渲染把部件偷偷删掉来骗取 `scan_bvh_motion.py` 的 `0 穿模` 绿灯**！（`audit_anatomy_aesthetics.py` 会自动读取 `part_inventory.json`，同时按 08 检查实际面区、局部造型与展示可见性）。
 
 ---
 
