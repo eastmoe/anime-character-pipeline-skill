@@ -73,6 +73,10 @@ def parse_clearances(specs: list[str]) -> list[tuple[str, str, float]]:
 
 def main() -> int:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    if "--production" in argv:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from contact_audit import run
+        return run(argv)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", type=int, help="Start frame (default: scene.frame_start)")
     parser.add_argument("--end", type=int, help="End frame (default: scene.frame_end)")
@@ -206,11 +210,11 @@ def main() -> int:
                 f_clear: dict[str, float] = {}
                 for src_n, dst_n, max_mm in clearances:
                     if src_n not in built or dst_n not in built:
-                        continue
+                        raise ValueError(f"Missing clearance object: {src_n}:{dst_n}")
                     src_pts = built[src_n][1]
                     dst_tree = built[dst_n][0]
                     if not src_pts or dst_tree is None:
-                        continue
+                        raise ValueError(f"Empty clearance mesh: {src_n}:{dst_n}")
                     min_dist_u = min(
                         (dst_tree.find_nearest(pt)[3] for pt in src_pts if dst_tree.find_nearest(pt)[0] is not None),
                         default=float("inf"),

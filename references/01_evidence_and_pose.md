@@ -45,7 +45,7 @@
 
 ### 2. 冻结《终版总验收契约》与初始化实时 HTML 进度站
 
-按 [07](07_texture_production.md) 锁定目标端能力、可见织纹、分区暗色、镂空、唇光与表情气色，用 `--criteria` 登记适用项及降级边界。用户确认上述 6 项回答后，**在执行任何生图或建模命令前**，调用 [update_progress_site.py](../scripts/update_progress_site.py) 初始化项目验收、工具链登记表与追踪目录：
+按 [07](07_texture_production.md) 锁定目标端能力、可见织纹、分区暗色、镂空、唇光与表情气色，用 `--criteria` 登记适用项及降级边界。全帧碰撞单列一条。按 [08](08_reference_details.md) 指定各非视觉条款的证据类型。用户确认上述 6 项回答后，**在执行任何生图或建模命令前**，调用 [update_progress_site.py](../scripts/update_progress_site.py) 初始化项目验收、工具链登记表与追踪目录：
 
 ```powershell
 & $Py "$S/update_progress_site.py" init `

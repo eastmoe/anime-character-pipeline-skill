@@ -14,7 +14,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from detail_contract import (INVENTORY, SIGNATURE, STAGES, due, load_lock, read_unique,
-                             require, review_roles, violations)
+                             require, review_roles, violations, template_matches)
 from texture_contract import digest, record, write
 
 
@@ -43,11 +43,11 @@ def primitive(points):
 
 
 def require_saved_scene():
-    """Blender 4.3 may mark a freshly loaded file dirty in background mode."""
+    """Blender can mark a freshly loaded older file dirty during version migration."""
     path = bpy.data.filepath
     require(path and Path(path).is_file(), "Open a saved blend in a fresh process")
     if bpy.data.is_dirty:
-        require("--" in sys.argv and bpy.app.version[:2] == (4, 3) and bpy.app.background
+        require("--" in sys.argv and bpy.app.background
                 and "--disable-autoexec" in sys.argv[:sys.argv.index("--")],
                 "Unsaved edits: reopen the saved file in a fresh process")
         # Never attest to an unsaved session. Explicitly load only the on-disk snapshot.
@@ -70,6 +70,17 @@ def geometry():
     require(layer.use, "Active view layer is disabled")
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
+    for instance in dg.object_instances:
+        if not instance.is_instance or instance.object.type not in {"MESH", "CURVE", "SURFACE", "FONT"}:
+            continue
+        parent = instance.parent
+        # Blender 5 also exposes the evaluated mesh of a beveled curve as its own instance.
+        # It is already included by to_mesh() below at exactly the same transform.
+        if (parent and parent.type in {"CURVE", "SURFACE", "FONT"} and instance.object.type == "MESH"
+                and not parent.is_instancer and instance.object.original == parent.original
+                and instance.matrix_world == parent.matrix_world):
+            continue
+        raise ValueError(f"Realize geometry instance before auditing: {instance.object.name}")
     result = {}
     for original in set(visible_objects(layer.layer_collection)):
         require(original.name not in result, f"Ambiguous object name: {original.name}")
@@ -179,6 +190,19 @@ def projection(scene, camera, tree, owners, vertices, faces, offsets):
                 blockers=sorted(blockers.values(), key=lambda e: -e["hits"]))
 
 
+def section_profile(points):
+    """Scale-free radial distribution and principal spans. Diagnostic, never proof of a duplicate."""
+    p = np.asarray(points, dtype=float)
+    p -= p.mean(axis=0)
+    radii = np.linalg.norm(p, axis=1)
+    scale = float(np.sqrt(np.mean(radii**2)))
+    require(scale > 0, "Collapsed region")
+    p /= scale
+    axes = np.linalg.eigh(p.T @ p)[1]
+    return np.round(np.r_[np.ptp(p @ axes, axis=0),
+                          np.percentile(radii/scale, [10, 25, 50, 75, 90])], 5).tolist()
+
+
 def measure(scene, plan, gate):
     rows = []
     late = gate in ("Gate5", "Gate6")
@@ -189,8 +213,8 @@ def measure(scene, plan, gate):
         group = [item for item in items.values() if item["view"] == view]
         if not group:
             continue
+        scene.frame_set(spec["frame"])
         if late:
-            scene.frame_set(spec["frame"])
             camera = scene.objects.get(spec["camera"])
             require(camera and camera.type == "CAMERA", f"Missing audit camera: {view}")
             camera = camera.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -223,10 +247,12 @@ def measure(scene, plan, gate):
                 # Test object coordinates as well so rotating a cube cannot evade the fit.
                 inv = objects[name][0].matrix_world.inverted()
                 shape = primitive([tuple(inv @ v) for v in vs]) or primitive([tuple(v) for v in vs])
-                row.update(face_count=len(fs), primitive=shape)
+                row.update(face_count=len(fs), primitive=shape, view=view, frame=spec["frame"],
+                           use=spec.get("use", "fit"))
+                if item["kind"] == "formed":
+                    row["profile"] = section_profile(vs)
                 if late:
                     owners = {offsets[name] + i for i in indices}
-                    row.update(view=view, frame=spec["frame"], use=spec.get("use", "fit"))
                     row.update(projection(scene, camera, tree, owners, vs, fs, offsets))
             except ValueError as exc:
                 row["error"] = str(exc)
@@ -258,10 +284,24 @@ def main():
     if errors:
         raise ValueError(errors)
     if args.draft:
-        reviews = [dict(id=key, view=item["view"], expect=item["expect"], status="pending", observation="",
-                        **{k: "" for k in review_roles(item, args.gate)})
-                   for key, item in due(plan, args.gate).items()]
-        write(args.draft, dict(probe_sha256=digest(args.out), gate=args.gate,
+        similar = template_matches(plan, args.gate, rows)
+        reviews = {}
+        measurements = {row["id"]: row for row in rows}
+        for key, item in due(plan, args.gate).items():
+            spec = plan["views"][item["view"]]
+            reviews[key] = dict(object=item["object"], view=item["view"], frame=spec["frame"],
+                                expect=item["expect"], aspects=item["aspects"], box=item["box"],
+                                status="pending", observation={k: "" for k in item["aspects"]},
+                                **{k: "" for k in review_roles(item, args.gate)})
+            if args.gate in ("Gate5", "Gate6"):
+                reviews[key].update({k: measurements[key][k] for k in ("bbox", "resolution")})
+            if "mask_reason" in item:
+                reviews[key]["mask_reason"] = item["mask_reason"]
+            if item["kind"] == "formed":
+                reviews[key].update(section=item["section"], section_result="")
+            if key in similar:
+                reviews[key]["compare"] = {other: "" for other in similar[key]}
+        write(args.draft, dict(probe=record(args.out), probe_sha256=digest(args.out), gate=args.gate,
                                inventory_sha256=state["inventory_sha256"], reviews=reviews))
     print(f"Measured {len(rows)} features. Visual review still required.")
 

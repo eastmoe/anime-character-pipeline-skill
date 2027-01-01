@@ -10,6 +10,7 @@ from texture_contract import LAYOUT, requirements, write
 
 root = Path(sys.argv[-1])
 scene = bpy.context.scene
+scene.frame_end = 3
 scene.render.engine = "CYCLES"
 scene.cycles.samples = 2
 scene.cycles.use_denoising = False
@@ -90,6 +91,14 @@ for k in range(2, 8):
     layer.inputs[2].default_value = (k/8, k/8, .2, 1.)
     current = layer.outputs[0]
 link(current, em.inputs[0])
+# Separate moving production evidence from the fixed showcase pose.
+obj.keyframe_insert(data_path="location", frame=2)
+obj.location.z += .01
+obj.keyframe_insert(data_path="location", frame=3)
+scene.frame_set(1)
+bpy.ops.mesh.primitive_cube_add(size=.1, location=(.97, 1.051, .97))
+bpy.context.object.name = "Other"
+bpy.context.object.data.materials.append(mat)
 bpy.ops.wm.save_as_mainfile(filepath=str(root / "fixture.blend"))
 write(root / "plan.json", plan)
 

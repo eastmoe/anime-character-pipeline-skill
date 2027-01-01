@@ -10,7 +10,7 @@ from part_roles import validate_roles
 from texture_contract import digest, record, verify
 
 STAGES = ("Gate2", "Gate4", "Gate5", "Gate6")
-SIGNATURE = "anime-character-pipeline/details-v1"
+SIGNATURE = "anime-character-pipeline/details-v2"
 INVENTORY = "00_Acceptance/part_inventory.json"
 
 
@@ -73,7 +73,7 @@ def validate_observations(item, views):
     extra = item.get("observations", [])
     require(isinstance(extra, list), "Expected observation list")
     for row in extra:
-        require(row.keys() <= {"view", "box", "min_visible", "expect", "mask_reason"}
+        require(row.keys() <= {"view", "box", "min_visible", "expect", "mask_reason", "aspects"}
                 and all(k in row for k in ("view", "box", "min_visible", "expect")),
                 "Specify view, box, min_visible and expect per observation")
     used = set()
@@ -248,6 +248,8 @@ def load_lock(root, state):
     require(digest(local(root, frozen["plan"]["face"]["reference"])) == frozen.get("face_sha256"),
             "Face reference changed since lock")
     validate_plan(frozen["plan"], frozen["required_parts"], len(state["criteria"]))
+    from production_contract import validate_production
+    validate_production(frozen["plan"], len(state["criteria"]))
     return frozen["plan"]
 
 
@@ -260,34 +262,74 @@ def review_roles(item, gate):
     return roles
 
 
-def review_rows(items, notes):
-    reviews = index(notes["reviews"])
-    require(items.keys() == reviews.keys(), "Expected one review per due feature")
-    observations = set()
+def template_matches(plan, gate, rows):
+    """Only prompt inspection. Symmetry and repeated design motifs are legitimate."""
+    from itertools import combinations
+    data = index(rows)
+    items = due(plan, gate)
+    profiles = {}
+    for key, item in items.items():
+        if item["kind"] == "formed" and "feature" not in item:
+            profile = data[key].get("profile")
+            require(isinstance(profile, list) and len(profile) == 8 and all(map(number, profile)),
+                    f"{key}: missing evaluated shape measurements")
+            profiles[key] = profile
+    matches = {}
+    for a, b in combinations(sorted(profiles), 2):
+        if max(abs(x-y) for x, y in zip(profiles[a], profiles[b])) <= .025:
+            matches.setdefault(b, []).append(a)
+    return matches
+
+
+def specific(value):
+    return nonempty(value) and value.casefold() not in {"pass", "ok", "通过", "合格", "一致", "无", "符合"}
+
+
+def review_rows(items, notes, views):
+    reviews = notes["reviews"]
+    require(isinstance(reviews, dict) and items.keys() == reviews.keys(),
+            "Expected keyed review per feature, never positional notes")
+    seen = set()
     for key, row in reviews.items():
-        require(row["status"] == "pass" and nonempty(row["observation"]),
-                f"{key}: unverified feature")
-        note = "".join(row["observation"].casefold().split())
-        require(note not in {"pass", "ok", "通过", "合格", "一致", "无", "符合"} and note not in observations,
-                f"{key}: generic or duplicated observation")
-        observations.add(note)
+        item = items[key]
+        require(row["status"] == "pass", f"{key}: unverified feature")
+        require(all(row[k] == item[k] for k in ("object", "expect", "view", "box", "aspects"))
+                and row["frame"] == views[item["view"]]["frame"], f"{key}: review binding changed")
+        require(row.get("mask_reason") == item.get("mask_reason"), f"{key}: wrong mask requirement")
+        obs = row["observation"]
+        require(isinstance(obs, dict) and obs.keys() == item["aspects"].keys(), f"{key}: missing aspect")
+        for aspect, note in obs.items():
+            tag = f"[{key}]"
+            require(nonempty(note) and note.startswith(tag) and aspect in note[len(tag):],
+                    f"{key}: observation must identify {tag} and {aspect}")
+            text = "".join(note[len(tag):].replace(aspect, "", 1).casefold().split()).strip(".,，。:：-")
+            require(specific(text) and text not in seen and note[len(tag):].strip() != item["aspects"][aspect],
+                    f"{key}: generic or duplicated observation")
+            seen.add(text)
+        if item["kind"] == "formed":
+            require(row["section"] == item["section"] and specific(row["section_result"]),
+                    f"{key}: inspect the specified cross section")
     return reviews
 
 
 def check_criterion(root, state, criterion, path):
-    """Do not show a visual requirement as passed on the strength of a contact report."""
     plan = load_lock(root, state)
     items = due(plan, "Gate6")
     file = local(root, path)
-    if any(item["criterion"] == criterion for item in items.values()):
-        notes = read_unique(file)
-        require(notes.get("gate") == "Gate6" and notes.get("inventory_sha256") == state["inventory_sha256"],
-                "Criterion must cite the Gate6 detail review for this inventory")
-        reviews = review_rows(items, notes)
-        for key, item in items.items():
-            if item["criterion"] == criterion:
-                for role in review_roles(item, "Gate6"):
-                    local(root, reviews[key][role])
+    if str(criterion) in plan["evidence"]:
+        from production_contract import check_report
+        check_report(root, state, plan, criterion, file)
+        return
+    notes = read_unique(file)
+    require(notes.get("gate") == "Gate6" and notes.get("inventory_sha256") == state["inventory_sha256"],
+            "Criterion must cite the Gate6 detail review for this inventory")
+    reviews = review_rows(items, notes, plan["views"])
+    from review_packet import verify_review
+    verify_review(root, state, notes, "Gate6", "art")
+    for key, item in items.items():
+        if item["criterion"] == criterion:
+            for role in review_roles(item, "Gate6"):
+                local(root, reviews[key][role])
 
 
 def validate_detail(root, state, args, plan):
@@ -309,12 +351,20 @@ def validate_detail(root, state, args, plan):
     require(not errors and data["ok"] is True, f"Detail audit failed: {errors}")
     require(notes["probe_sha256"] == digest(probe) and notes["gate"] == gate
             and notes["inventory_sha256"] == state["inventory_sha256"], "Review belongs to another probe")
-    reviews = review_rows(items, notes)
+    reviews = review_rows(items, notes, plan["views"])
+    matches = template_matches(plan, gate, data["rows"])
     evidence = {probe, review, blend}
     images = {image_info(local(root, state["meta"]["master_ref"]))}
     measured = index(data["rows"])
     for key, item in items.items():
         row = reviews[key]
+        require((measured[key]["view"], measured[key]["frame"], measured[key]["use"]) ==
+                (item["view"], plan["views"][item["view"]]["frame"],
+                 plan["views"][item["view"]].get("use", "fit")), f"{key}: wrong probe view")
+        if key in matches:
+            compare = row.get("compare", {})
+            require(set(compare) == set(matches[key]) and all(specific(v) for v in compare.values()),
+                    f"{key}: compare similar templates {matches[key]}")
         paths = {}
         for role in review_roles(item, gate):
             file = paths[role] = local(root, row[role])
@@ -325,7 +375,11 @@ def validate_detail(root, state, args, plan):
             evidence.add(file)
         if "solo_mask" in paths:
             check_masks([paths["solo_mask"], paths["scene_mask"]], item["min_visible"], measured[key])
+    from review_packet import verify_review
+    evidence.update(verify_review(root, state, notes, gate, "art"))
     if gate == "Gate6":
+        from production_contract import final_files
+        evidence.update(final_files(root, state, plan, args, blend))
         for i in {item["criterion"] for item in items.values()}:
             require(local(root, state["criteria"][i-1]["evidence"]) == review,
                     f"Criterion {i} must cite this detail review")

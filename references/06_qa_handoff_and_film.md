@@ -57,15 +57,7 @@
      ```
    - 确认 `hard_failures == []`：零同层长发“半动半僵”分裂绑定（`split_rigged_vs_rigid_long_hair`）、零反重力硬化静置飞发（展示飞散姿态已解耦存入 `01_Splash_Showcase` Action 或形态键）、零退化零长骨、零高模直接裸跑 Cloth 与双重驱动冲突。
 1. **全帧 BVH 相交 + 附着物离面悬空双检**：
-   - 使用 [scan_bvh_motion.py](../scripts/scan_bvh_motion.py) 在 Blender 后台遍历**完整动作帧区间（如 1–253 帧）**的求值网格（自动跳过隐藏代理笼与描边反壳）：
-     ```powershell
-     $env:CUDA_VISIBLE_DEVICES='-1'
-     & $Blender -b --factory-startup --disable-autoexec $Blend --python-exit-code 1 `
-       -P .agents/skills/anime-character-pipeline/scripts/scan_bvh_motion.py -- `
-       --start 1 --end 253 --exclude-same-collection Hair `
-       --baseline-frame 1 --clearance Pin:Head=5.0 Anklet:Body=2.0 `
-       --strict --out checks/motion_bvh.json
-     ```
+   - 按 [11 接触与碰撞](11_motion.md) 执行 `scan_bvh_motion.py --production`。展示姿单独核准，动作从静置基准起完整逐帧。只有限定缝合区内且符合数量与深度上限的结构关系可通过。普通诊断的基准列表不能直接当作许可。
    - 以首帧固有的结构连接重叠（如脸颈接口、飘带缝入腰头第一排、胸针星坠连接环）为对照，**动作全程新增相交对象组合数必须为 `0`**；同时核查报告输出的 **`baseline_pair_polygon_shifts`（已知连接对象对内部的相交父面集合变化）**，防止“相交总面数同为 102 对、实际换了 12 对位置或穿插加深”的假通过陷阱；贴身刚性/半刚性附着物（额环、腰饰、脚绳、握杖拇指）最近采样距离不得超出悬空阈值。
 2. **必测专项极限组合动作**：
    - ① 双臂平举 + 手腕 `−25° ~ +25°` 挥杖旋转（防杖尾扫裙、杖带擦腕）；

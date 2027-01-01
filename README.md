@@ -23,17 +23,20 @@ git clone https://github.com/eastmoe/anime-character-pipeline-skill.git .agents/
 | Tier-Cel 与 Tier-Micro、逐通道实接、分层渲染 | [07](references/07_texture_production.md) · [通道](scripts/audit_texture_channels.py) · [展板](scripts/render_texture_breakdown.py) |
 | 原画特征、面部区域、留出视角、证据与旧清单迁移 | [08](references/08_reference_details.md) · [可见性与遮挡定位](scripts/audit_details.py) |
 | 局部变形、正交标志点求解、受力衣片、变截面发束 | [09](references/09_shaping.md) · [候选生成器](scripts/shape_candidate.py) |
+| 独立子 agent 送审、退回、造型复测 | [10](references/10_independent_review.md) · [送审表](scripts/review_packet.py) |
+| 分区接触、展示姿与逐帧相交复核 | [11](references/11_motion.md) · [BVH](scripts/scan_bvh_motion.py) |
 
-升级旧项目时先留存父版和历史报告。按 08 页补全 `face` 区域、语义和甲床绑定，带理由重锁并重跑证据。新流程不接受旧版解剖签名或缺图的完成记录。文件指纹关联版本，实际读图负责判断造型、神态与原设是否相符。
+升级旧项目时先留存父版和历史报告。完整交付需要可独立审查的子 agent 或真实的人工审阅记录。按 08 页补全 `face` 区域、语义和甲床绑定，带理由重锁并重跑证据。新流程不接受旧版解剖签名或缺图的完成记录。文件指纹关联版本，实际读图负责判断造型、神态与原设是否相符。
 
 ## 本地回归
 
-宿主 Python 需安装 NumPy、Pillow ≥ 10.1 和 SciPy。设置 `$Blender` 为 Blender 可执行文件路径。在仓库根目录运行以下测试。使用独立后台进程和临时工程，无需打开用户场景。
+宿主 Python 需安装 NumPy、Pillow ≥ 10.1、SciPy 和 Shapely 2。设置 `$Blender` 为 Blender 可执行文件路径。在仓库根目录运行以下测试。使用独立后台进程和临时工程，无需打开用户场景。
 
 ```powershell
 python -m unittest discover -s tests
 & $Blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/detail_fixture.py
 & $Blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/shaping_fixture.py
+& $Blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/motion_fixture.py
 python tests/test_texture_pipeline.py $Blender
 ```
 

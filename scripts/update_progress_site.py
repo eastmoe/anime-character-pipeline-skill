@@ -4,6 +4,7 @@ Subcommands:
   init       Initialize 00_Acceptance/{project_state.json, FINAL_ACCEPTANCE.md, PROJECT_LOG.md} and progress_hub/index.html
   set-tools  Add or update registered local toolchain / MCP / alternative tool paths, then rebuild docs & HTML
   log        Record a stage update / iteration log with metrics, renders/videos, and deliverables, then rebuild docs & HTML
+  return-review  Register a rejection and reopen affected work for independent retesting
   check-item Update verification status and evidence of a Final Acceptance criterion, then rebuild docs & HTML
   build      Re-render FINAL_ACCEPTANCE.md, PROJECT_LOG.md, and progress_hub/index.html from project_state.json
 """
@@ -20,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from production_contract import validate_production
+from review_packet import TOPICS, register_return, validate_peer
 from texture_evidence import validate
 from face_evidence import EARLY, profile, validate_portrait
 from detail_contract import (INVENTORY, STAGES, check_criterion, image_info, load_lock, local, read_unique,
@@ -427,13 +430,13 @@ def reopen(state, gate, include=True):
     gates = state["gates"]
     start = next(i for i, g in enumerate(gates) if g["id"] == gate)
     for g in gates[start + (0 if include else 1):]:
-        for key in ("texture_approvals", "detail_approvals", "portrait_approvals"):
+        for key in ("texture_approvals", "detail_approvals", "portrait_approvals", "peer_approvals"):
             state.get(key, {}).pop(g["id"], None)
         if g["status"] == "done":
             g["status"] = "pending"
     if gate != "Gate6" or include:
         for item in state["criteria"]:
-            if item["status"] == "pass" and item.get("detail_verified"):
+            if item["status"] == "pass" and (item.get("detail_verified") or gate != "Gate6"):
                 item.update(status="pending", detail_verified=False)
 
 
@@ -445,19 +448,8 @@ def complete(project, state, args):
     prior = state["gates"][ids.index(gate)-1]
     require(prior["status"] == "done", prior["id"] + " must be done first")
     plan = load_lock(project, state)
-    for earlier in EARLY:
-        if ids.index(earlier) >= ids.index(gate):
-            break
-        verify_portrait(state, earlier)
-    for earlier in STAGES:
-        if ids.index(earlier) >= ids.index(gate):
-            break
-        if earlier == "Gate2" and not any(i["due"] == earlier for i in plan["items"]):
-            continue
-        entries = state.get("detail_approvals", {}).get(earlier)
-        require(entries, f"Revalidate {earlier} detail evidence")
-        for entry in entries:
-            verify(entry)
+    for earlier in ids[1:ids.index(gate)]:
+        verify_approval(state, earlier, plan)
     if gate in {"Gate3", "Gate4", "Gate5", "Gate6"}:
         files, media = validate(project, state, args)
         args.file.extend(files)
@@ -466,9 +458,19 @@ def complete(project, state, args):
         validate_portrait(project, state, args, plan)
     if gate in STAGES:
         args.file.extend(validate_detail(project, state, args, plan))
+    if gate in TOPICS:
+        require(getattr(args, "peer", None), f"{gate} requires --peer")
+        validate_peer(project, state, args)
     if gate == "Gate6":
         for item in plan["items"]:
             state["criteria"][item["criterion"]-1]["detail_verified"] = True
+
+
+def verify_peer(state, gate):
+    entries = state.get("peer_approvals", {}).get(gate)
+    require(entries, f"Revalidate {gate} independent review")
+    for entry in entries:
+        verify(entry)
 
 
 def verify_portrait(state, gate):
@@ -478,6 +480,23 @@ def verify_portrait(state, gate):
         verify(entry)
 
 
+def verify_approval(state, gate, plan):
+    if gate in TOPICS:
+        verify_peer(state, gate)
+    if gate in (*EARLY, "Gate6"):
+        verify_portrait(state, gate)
+    if gate in STAGES and (gate != "Gate2" or any(i["due"] == gate for i in plan["items"])):
+        entries = state.get("detail_approvals", {}).get(gate)
+        require(entries, f"Revalidate {gate} detail evidence")
+        for entry in entries:
+            verify(entry)
+    if gate in ("Gate3", "Gate4", "Gate5", "Gate6"):
+        texture = state.get("texture_approvals", {}).get(gate, {})
+        require(texture.get("reports") and texture.get("artifacts"), f"Revalidate {gate} texture evidence")
+        for entry in texture["reports"] + texture["artifacts"]:
+            verify(entry)
+
+
 def recheck_on_build(project, state):
     """Reopen stale approvals before displaying a previously successful delivery."""
     for g in state["gates"]:
@@ -485,15 +504,7 @@ def recheck_on_build(project, state):
         if gate == "Gate00" or g["status"] != "done":
             continue
         try:
-            if gate == "Gate0":
-                load_lock(project, state)
-            if gate in (*EARLY, "Gate6"):
-                verify_portrait(state, gate)
-            for entry in state.get("detail_approvals", {}).get(gate, []):
-                verify(entry)
-            texture = state.get("texture_approvals", {}).get(gate, {})
-            for entry in texture.get("reports", []) + texture.get("artifacts", []):
-                verify(entry)
+            verify_approval(state, gate, load_lock(project, state))
         except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
             reopen(state, gate)
             sync_outputs(project, state)
@@ -545,8 +556,13 @@ def main() -> int:
     p_log.add_argument("--metric", nargs="*", default=[], help="Key=Value metrics (e.g. UV重叠=0 帧相交=0)")
     p_log.add_argument("--media", nargs="*", default=[], help="Label=RelPath or RelPath images/videos to showcase")
     p_log.add_argument("--file", nargs="*", default=[], help="Label=RelPath deliverable files/reports")
-    for name in ("texture", "breakdown", "grades", "parity", "anatomy", "physics", "details", "review", "face", "wire", "hand", "ankle"):
+    for name in ("peer", "motion", "texture", "breakdown", "grades", "parity", "anatomy", "physics", "details", "review", "face", "wire", "hand", "ankle"):
         p_log.add_argument("--" + name, help=f"Project-relative {name} report JSON for stage completion")
+
+    reject = sub.add_parser("return-review", help="Record an independent rejection and reopen the gate")
+    reject.add_argument("--project-dir", type=Path, default=Path("."))
+    reject.add_argument("--gate", required=True, choices=sorted(set(TOPICS) | set(STAGES)))
+    reject.add_argument("--review", required=True)
 
     p_chk = sub.add_parser("check-item", help="Update a Final Acceptance Contract item status and evidence")
     p_chk.add_argument("--project-dir", type=Path, default=Path("."), help="Project workspace root")
@@ -614,6 +630,19 @@ def main() -> int:
 
     state = load_state(project_dir)
 
+    if args.cmd == "return-review":
+        try:
+            register_return(project_dir, state, args.gate, local(project_dir, args.review))
+        except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+            raise SystemExit(f"[BLOCKED: review] {exc}")
+        reopen(state, args.gate)
+        next(g for g in state["gates"] if g["id"] == args.gate)["status"] = "blocked"
+        state["logs"].append(dict(gate=args.gate, timestamp=now_iso(), title="独立审查退回",
+                                  summary="保留原始意见，逐项复测后重新提交", metrics=[], media=[],
+                                  files=[dict(label="审查记录", value=args.review)]))
+        sync_outputs(project_dir, state)
+        return 0
+
     if args.cmd == "set-tools":
         incoming = parse_kv_list(args.tool, "tool")
         existing = {t["label"]: t for t in (state.get("tools") or [])}
@@ -638,6 +667,7 @@ def main() -> int:
             image_info(ref)
             plan = read_unique(local(project_dir, args.details))
             items = validate_plan(plan, tokens, len(state["criteria"]))
+            validate_production(plan, len(state["criteria"]))
             portrait, _ = profile(project_dir, plan)
             inv_path = project_dir / INVENTORY
             if inv_path.exists():
@@ -705,7 +735,7 @@ def main() -> int:
             raise SystemExit("Provide --index or --match")
         if args.status == "pass":
             try:
-                check_criterion(project_dir, state, state["criteria"].index(target)+1,
+                check_criterion(project_dir, state, next(i for i, c in enumerate(state["criteria"], 1) if c is target),
                                 args.evidence or target["evidence"])
             except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
                 raise SystemExit(f"[BLOCKED: check-item] {exc}")

@@ -15,24 +15,30 @@ Gate 0 将用户原画逐区放大，从头面、发型、服饰、肢体到道�
   "face":{"reference":"ref/face.png","eyes":[0.12,0.29,0.88,0.55],
           "skin":[0.35,0.57,0.43,0.66],"blush":[0.22,0.57,0.31,0.64],
           "eyeliner":[0.21,0.33,0.38,0.40]},
+  "evidence":{"2":"texture","3":"motion"},
+  "motion":{"display_frame":1,"action":[2,38],"contacts":[],"structural":[],
+            "no_contacts_reason":"本片段只演示分离的装饰样件，完整角色须按实际接触登记"},
   "roles":{"叶片":"accessory","珠心":"accessory"},
   "views":{"front":{"camera":"Showcase","frame":1,"tolerance":0.025,"use":"fit"},
            "turn":{"camera":"Turn","frame":1,"tolerance":0.035,"use":"holdout"}},
   "items": [
     {"id":"pin.leaf","part":"Pin","object":"叶片","criterion":1,
      "view":"front","box":[0.21,0.12,0.28,0.19],"due":"Gate4",
-     "kind":"formed","basis":"左翼有明显折脊和反翘的叶尖",
+     "kind":"formed","section":"横切根部与叶腹，检查折脊和薄边",
+     "aspects":{"折脊":"从扣座连到外尖","缺口":"叶尖与相邻珠心有透空"},"basis":"左翼有明显折脊和反翘的叶尖",
      "expect":"外尖内圆，折脊连到扣座，左翼位于珠心左侧","min_visible":0.55,
      "observations":[{"view":"turn","box":[0.27,0.14,0.34,0.22],"min_visible":0.33,
-                      "expect":"转面后叶尖仍高于扣座，可见翻边"}]},
+                      "aspects":{"翻边":"叶背向内回折"},"expect":"转面后叶尖仍高于扣座，可见翻边"}]},
     {"id":"pin.pearl","part":"Pin","object":"珠心","criterion":1,
      "view":"front","box":[0.27,0.14,0.32,0.19],"due":"Gate4",
-     "kind":"regular","shape":"ellipsoid","basis":"原图为圆形珍珠","expect":"单珠凸出叶面，底部略被遮住","min_visible":0.6}
+     "kind":"regular","aspects":{"珠心":"圆形单珠突出叶面"},"shape":"ellipsoid","basis":"原图为圆形珍珠","expect":"单珠凸出叶面，底部略被遮住","min_visible":0.6}
   ],
   "order":[{"before":"pin.leaf","after":"pin.pearl","axis":"x"}]
 }
 ```
 
+- 每个视角分别用 `aspects` 登记可独立遗漏的设计属性，用简短、可在观察中自然说出的属性名。逐项覆盖位置、颜色、纹样、尖端、负空间等实际辨识点。几何阶段先核宿主与图案落点，着色阶段检查成片。所有 formed 项写 `section` 指明能检出体积、厚薄和转折问题的截面。按 [09](09_shaping.md) 选择最有区分力的检查。
+- 视觉条款由 `criterion` 指定。其余条款在 `evidence` 逐一按编号指定 motion、texture、face、physics、anatomy、uv 或 delivery。碰撞必须独立指定 motion 并按 [11](11_motion.md) 冻结 `motion`。条款应单一明确，合并条款拆开核销。uv 使用 [03](03_geometry_and_uv.md) 的正式报告。delivery 用单独的交付清单，含 `audit_signature="anime-character-pipeline/delivery-v1"`、`blend`（含终版工程绝对路径 `path` 和 `sha256`）及非空 `files` 数组，各文件按 `{"path":"工程相对路径","sha256":"文件摘要"}` 登记。审查者核对实际交付内容。
 - `box` 是原图左上为原点、向右向下递增的归一化左右边界与上下边界，顺序为左、上、右、下。`criterion` 从 1 开始。每个展示视图可指定独立相机和帧号。主画面能看到的部件必须用主相机，禁止改用无遮挡的特写过关。背面或推定细节指定相应的验收视角。
 - 用眼角、肩线或道具挂点等独立锚点统一配准画面。每个视图必须指定 `tolerance`，限制特征包围框中心在横、纵轴上分别偏离原画中心的最大比例。若姿态或构图确实不能配准，用 `unregistered` 说明具体原因代替该字段，保留方向、可见性和宿主相对位置读图核验。不得在失败后随意放宽阈值。
 - `id` 全局唯一，数量按独立实例登记，`part` 对应粗清单。`object` 为区分大小写的完整对象名，合并几何可另指定 `"material":"完整材质名"` 或 `"faces":"FACE 域布尔属性名"`。同一面区不能重复充数。同帧独立造型的面集应互斥，表面纹样可占承载件的一部分。区分镜像实例时先在求值网格保留独立面区。曲线可转求值网格。形态键需另附驱动前后对照。表面图案可按承载面分区并另验实际色块。不要把多个不同特征都绑到整件衣服。
@@ -62,7 +68,8 @@ Gate 0 将用户原画逐区放大，从头面、发型、服饰、肢体到道�
 ```powershell
 & $Py "$S/update_progress_site.py" lock-parts --parts Pin --details details.json
 if ($LASTEXITCODE) { throw '清单不完整' }
-& $Py "$S/update_progress_site.py" log --gate Gate0 --gate-status done --title "原图逐区复核完成"
+# 按 10 页生成独立审查表，实际审查通过后再提交
+& $Py "$S/update_progress_site.py" log --gate Gate0 --peer checks/plan-peer.json --gate-status done --title "原图逐区复核完成"
 ```
 
 ### Gate 1、1.5 和 6 面部证据
@@ -86,27 +93,27 @@ if ($Gate -eq 'Gate1') {
 }
 # 先打开四图完成读图与确认，再执行 Gate1.5 的 log
 if ($Gate -eq 'Gate1.5') {
-  & $Py "$S/update_progress_site.py" log --gate Gate1.5 --gate-status done --title "面部与手足" --anatomy $Anatomy --face checks/Gate1.5-face.json --wire checks/wire.png --hand checks/hand.png --ankle checks/ankle.png --summary $Observation
+  & $Py "$S/update_progress_site.py" log --gate Gate1.5 --peer checks/head-peer.json --gate-status done --title "面部与手足" --anatomy $Anatomy --face checks/Gate1.5-face.json --wire checks/wire.png --hand checks/hand.png --ankle checks/ankle.png --summary $Observation
 }
 ```
 
 ### Gate 2 起逐特征核验
 
-依次验收 Gate0、1、1.5、2、3、4、5、6。Gate2 检查到期几何，若没有到期项可省该关探针和复核表，本页仅含头饰的例子即属此类。Gate4 复查全部几何。Gate5、6 在冻结视图查方向与可见性。每关用单独的已保存工程快照、报告文件和证据目录，保留上关文件。Gate4–6 与贴图报告使用同一工程。执行探针后**实际打开原画局部和同版证据图**，检查原图、整装、宿主锚点、局部放大与交付尺寸。禁止逐件单独配准来掩盖落位偏差。
+依次验收 Gate0、1、1.5、2、3、4、5、6。Gate2 检查到期几何，若没有到期项可省该关探针和复核表，本页仅含头饰的例子即属此类。Gate4 复查全部几何。Gate5、6 在冻结视图查方向与可见性，按 [10](10_independent_review.md) 用 `--full` 传各视图的完整渲染。每关用单独的已保存工程快照、报告文件和证据目录，保留上关文件。Gate4–6 与贴图报告使用同一工程。执行探针后**实际打开原画局部和同版证据图**，检查原图、整装、宿主锚点、局部放大与交付尺寸。禁止逐件单独配准来掩盖落位偏差。
 
 ```powershell
 $Gate = 'Gate2'
 $Blend = '04_Studio/g2.blend'
-& $Blender -b --factory-startup --disable-autoexec $Blend --python-exit-code 1 -P "$S/audit_details.py" -- --gate $Gate --out "checks/$Gate-details.json" --draft "checks/$Gate-review.json"
+& $Blender -b --factory-startup --disable-autoexec $Blend --python-exit-code 1 -P "$S/audit_details.py" -- --gate $Gate --out "checks/$Gate-details.json" --draft "checks/$Gate-draft.json"
 if ($LASTEXITCODE) { throw '返修后另存新快照和复核表' }
-# 读图完成后填写草稿，再执行该关 log。Gate4–6 还需同时传入 07 页相应报告
+# 按 10 页填图像路径、生成送审表并由子 agent 逐项审查，返回独立的 Gate2-review.json 后执行 log。Gate4–6 还需同时传入 07 页相应报告
 & $Py "$S/update_progress_site.py" log --gate Gate2 --gate-status done --title "白模与局部造型复核" --details checks/Gate2-details.json --review checks/Gate2-review.json
 ```
 
-按草稿逐项填写 `observation`，写清对应原画的方向、层次、色区、遮挡、差异与返修结果。分别提供本项专用的 `clay` 正面白模局部、`angle` 斜视或截面局部、`beauty` 最终着色局部，按草稿出现的字段填写工程相对路径。需要蒙版的另填 `solo_mask`、`scene_mask`。不得用相同图片重复核销，禁止套话。状态默认 pending，失败记 fail，修复复测并确认后填 pass。保存工程后改变相机、灯光、姿势、材质或网格须重新测量、出图和读图。不得修改旧报告来迎合新结果。
+按 [10 独立审查](10_independent_review.md) 对照草稿按 ID 逐属性填写 `observation`，写清对应原画的方向、层次、色区、遮挡、差异与返修结果。分别提供本项专用的 `clay` 正面白模局部、`angle` 斜视或截面局部、`beauty` 最终着色局部，按草稿出现的字段填写工程相对路径。需要蒙版的另填 `solo_mask`、`scene_mask`。不得用相同图片重复核销，禁止套话。状态默认 pending，失败记 fail，修复复测并确认后填 pass。保存工程后改变相机、灯光、姿势、材质或网格须重新测量、出图和读图。不得修改旧报告来迎合新结果。
 
 Gate6 前解决全部商业美术和物理警告。真实缺陷必须返修重跑。仅原设明确要求或确属误报时，复核表顶层 `warnings` 数组逐项填 `source`（anatomy 或 physics）、`message`（对应报告的完整原消息）、`status`（by_design 或 false_positive）、`basis`（依据）及 `image`（同版复核图路径）。硬失败不能豁免。
 
 Gate6 用 `check-item --index 1 --status pass --evidence checks/Gate6-review.json --note "逐项观察与其他证据位置"` 核销关联条款。多项可引用同一份逐项复核表。碰撞、物理、贴图、全身 IoU 和两次渲染相同均不能替代局部证据。[07](07_texture_production.md) 的终审命令会同时验证两套证据。资料不足、自动检查失败或尚未读图时回到最早受影响工序，保留未验收状态。用户明确免确认只免等待，所有原有目检改为逐项自主读图、返修和复验。
 
-旧项目先备份，重新执行 lock-parts 并加 `--reason "迁移旧版清单"`。缺少原图登记时补传 `--master-ref`。原清单按摘要留档，重锁退回 Gate0 并清空旧核销。原始工程和历史日志保留。执行 `update_progress_site.py build` 复核已签署的细节证据，发现变更会退回受影响的关卡。探针使用活动视图层的可求值几何与像素中心采样，大区域限量采样。确保视口与渲染几何一致，实例先实现，检查外链资产和透明区域。文件摘要只能关联证据，不能证明人或模型确实读懂了图像。
+旧项目需补独立审查、属性、截面、条款类型与动作计划。先备份，重新执行 lock-parts 并加 `--reason "迁移旧版清单"`。缺少原图登记时补传 `--master-ref`。原清单按摘要留档，重锁退回 Gate0 并清空旧核销。原始工程和历史日志保留。执行 `update_progress_site.py build` 复核已签署的细节证据，发现变更会退回受影响的关卡。探针使用活动视图层的可求值几何与像素中心采样，大区域限量采样。确保视口与渲染几何一致，实例先实现，检查外链资产和透明区域。文件摘要只能关联证据，不能证明人或模型确实读懂了图像。

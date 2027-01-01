@@ -337,6 +337,8 @@ def main() -> int:
     parser.add_argument("--dilation", type=int, default=8, help="Bake dilation in pixels (enforces gap >= 2*d+4)")
     parser.add_argument("--allow-open-shells", action="store_true", help="Allow open boundary edges (e.g. single-sided hair sheets)")
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 if any violation is detected")
+    parser.add_argument("--blend", type=Path, help="Saved snapshot for production evidence")
+    parser.add_argument("--uv-layer", help="Audited UV layer and purpose")
     parser.add_argument("--out", type=Path, help="Optional JSON report output path")
     args = parser.parse_args()
 
@@ -357,6 +359,8 @@ def main() -> int:
         size = overrides.get(stem, args.default_size)
         quad_path = (args.quad_dir.resolve() / f"{stem}_quad.obj") if args.quad_dir else None
         report = audit_part(uv_path, quad_path, size, args.dilation, args.allow_open_shells)
+        if stem in results:
+            raise ValueError(f"Duplicate UV part: {stem}")
         results[stem] = report
         status = "PASS" if report["ok"] else f"FAIL {report['violations']}"
         print(f"[{status}] {stem}: faces={report['faces']} islands={report.get('islands')} gap={report.get('min_gap_px')}px", flush=True)
@@ -370,6 +374,12 @@ def main() -> int:
         "all_ok": len(failed) == 0,
         "parts": results,
     }
+    if args.blend:
+        from texture_contract import record
+        if not args.uv_layer or args.dilation < 0 or not args.uv_layer.strip():
+            raise ValueError("Specify --uv-layer and a non-negative dilation")
+        summary.update(audit_signature="anime-character-pipeline/uv-v1", blend=record(args.blend),
+                       uv_layer=args.uv_layer, sources={k: str(p) for k, p in zip(results, targets)})
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")

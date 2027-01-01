@@ -16,6 +16,7 @@ from detail_contract import read_unique
 from garment_surface import panel
 from hair_lock import lock
 from shaping import check, section_errors
+from texture_contract import record, write
 
 
 def emit(name, data):
@@ -89,12 +90,18 @@ def main():
     out = args.out.resolve()
     require_saved_scene()
     check(out.suffix.lower() == ".blend" and not out.exists(), "Choose a new .blend path")
+    receipt = out.with_suffix(".candidate.json")
+    check(not receipt.exists(), "Choose a new candidate receipt path")
+    parent = record(bpy.data.filepath)
     spec = read_unique(args.spec)
     check(spec.get("basis", "").strip(), "Describe the reference-driven change in basis")
     result = build(spec)
     out.parent.mkdir(parents=True, exist_ok=True)
     status = bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True, relative_remap=True)
     check("FINISHED" in status, "Could not write the candidate")
+    write(receipt, dict(audit_signature="anime-character-pipeline/candidate-v1",
+                        parent=parent, spec=record(args.spec), candidate=record(out),
+                        kind=spec["kind"], feature=spec.get("feature"), result=result))
     print(json.dumps(result, ensure_ascii=False))
 
 
